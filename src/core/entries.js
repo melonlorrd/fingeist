@@ -220,7 +220,7 @@ export function entriesApi(ws) {
                     skipped++;
                 } else if (oneItem) {
                     if (parts[0].category !== target) {
-                        await ws.put('txn', id, {splits: [{...parts[0], category: target}]});
+                        await ws.putChanged('txn', id, {splits: [{...parts[0], category: target}]});
                         changed++;
                     }
                 } else if (fields.category !== target) {

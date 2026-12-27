@@ -633,6 +633,24 @@ test('related fields edited on two devices never merge into an entry that cannot
     });
 });
 
+test('bulk recategorising an item while another device changes its amount leaves a readable entry', async () => {
+    const {mac, phone, macClock, phoneClock, syncAll} = await twoDevices();
+    await mac.saveEntry({...expense, amount: '', category: '', splits: [{category: 'new:Food', amount: '7', note: 'Tea'}]});
+    await syncAll();
+    const id = mac.ledger().days[0].rows[0].id;
+    phoneClock.advance(1000);
+    macClock.advance(2000);
+    const onPhone = phone.getEntry(id);
+    await phone.saveEntry({...onPhone, splits: [{...onPhone.splits[0], amount: '9'}]});
+    await mac.setCategory([id], 'new:Drinks');
+    await syncAll();
+    for (const app of [mac, phone]) {
+        assert.deepEqual(app.boot().problems, []);
+        const entry = app.getEntry(id);
+        assert.deepEqual([entry.amount, entry.splits[0].amount, entry.splits[0].category], ['7.00', '7.00', ids(app).Drinks]);
+    }
+});
+
 test('notes about other devices only appear for real conflicts, and read plainly', async (t) => {
     await t.test('a later edit on another device is not a conflict', async () => {
         const {mac, phone, phoneClock, syncAll} = await twoDevices();

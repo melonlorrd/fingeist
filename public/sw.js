@@ -6,17 +6,18 @@
 
 const CACHE = 'fingeist';
 const NAVIGATION_TIMEOUT_MS = 3000;
-const STATIC = ['./', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-512.png', './icon-maskable-512.png'];
+const STATIC = ['./manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-512.png', './icon-maskable-512.png'];
 
 function assetsOf(html) {
     return [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => m[1]);
 }
 
+// The page goes in after its assets: an update cut short leaves the old version working offline.
 async function cachePage(cache, response) {
     const html = await response.clone().text();
-    await cache.put('./', response.clone());
-    const keep = new Set([...STATIC, ...assetsOf(html)].map((path) => new URL(path, self.registration.scope).href));
     await Promise.all(assetsOf(html).map((path) => cache.match(path).then((hit) => hit ?? cache.add(path))));
+    await cache.put('./', response.clone());
+    const keep = new Set(assetsOf(html).map((path) => new URL(path, self.registration.scope).href));
     for (const request of await cache.keys()) {
         if (!keep.has(request.url) && request.url.includes('/assets/')) {
             await cache.delete(request);
@@ -29,7 +30,9 @@ self.addEventListener('install', (event) => {
         (async () => {
             const cache = await caches.open(CACHE);
             await cache.addAll(STATIC);
-            await cachePage(cache, await cache.match('./'));
+            if (!(await freshPage('./')).ok) {
+                throw new Error('The page could not be loaded');
+            }
             await self.skipWaiting();
         })(),
     );

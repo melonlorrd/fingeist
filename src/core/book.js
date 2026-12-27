@@ -64,6 +64,8 @@ export async function openBook(store, deviceId) {
     const saved = await store.load();
     /** @type {BookData} */
     const data = {...fresh(), ...Object.fromEntries(FIELDS.filter((f) => f in saved).map((f) => [f, saved[f]]))};
+    // Files with problems are read again once per opening: an update may understand them, or a download was cut short.
+    let retried = false;
     /** @param {...keyof BookData} fields */
     const persist = (...fields) => store.save(Object.fromEntries(fields.map((f) => [f, data[f]])));
     // A book from before uploads were recorded: everything already sent counts as sent long ago.
@@ -152,6 +154,8 @@ export async function openBook(store, deviceId) {
 
     async function pullFile(remote, crypto, key, entry, nowMs) {
         const bytes = await remote.read(entry);
+        const again = data.seen.includes(entry.path);
+        data.fileProblems = data.fileProblems.filter((p) => p.path !== entry.path);
         try {
             const text = await open(crypto, key, entry.path, bytes);
             /** @type {Change[]} */
@@ -167,11 +171,16 @@ export async function openBook(store, deviceId) {
                 }
             });
             receive(changes);
-            noteClocks(changes, nowMs);
+            // An old file says nothing about how the device's clock is set now.
+            if (!again) {
+                noteClocks(changes, nowMs);
+            }
         } catch (err) {
             data.fileProblems.push({path: entry.path, line: 0, message: err.message});
         }
-        data.seen.push(entry.path);
+        if (!again) {
+            data.seen.push(entry.path);
+        }
     }
 
     /**
@@ -243,20 +252,22 @@ export async function openBook(store, deviceId) {
             await persist('winners', 'outbox', 'clock');
         },
 
-        /** Downloads and merges log files from other devices that haven't been seen yet. */
+        /** Downloads and merges log files from other devices that haven't been seen yet, or couldn't be read before. */
         async pull(remote, crypto, key, nowMs = 0) {
             const head = await remote.head();
-            if (head === null || head === data.head) {
+            const unread = new Set(data.fileProblems.map((p) => p.path));
+            if (head === null || (head === data.head && (retried || unread.size === 0))) {
                 return 0;
             }
             const seen = new Set(data.seen);
             const entries = (await remote.list(head))
-                .filter((e) => isLogOf(e.path, deviceId) && !seen.has(e.path))
+                .filter((e) => isLogOf(e.path, deviceId) && (!seen.has(e.path) || unread.has(e.path)))
                 .sort((a, b) => (a.path < b.path ? -1 : 1));
             for (const entry of entries) {
                 await pullFile(remote, crypto, key, entry, nowMs);
             }
             data.head = head;
+            retried = true;
             await persist('winners', 'clock', 'seen', 'head', 'fileProblems', 'conflicts', 'clockAhead');
             return entries.length;
         },

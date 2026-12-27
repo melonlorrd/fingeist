@@ -90,8 +90,9 @@ export async function openWorkspace({store, crypto, clock}) {
                 : fields;
             for (const group of TOGETHER[kind] ?? []) {
                 if (group.some((f) => f in changed)) {
-                    for (const f of group.filter((f) => f in fields)) {
-                        changed[f] = fields[f];
+                    const all = {...current, ...fields};
+                    for (const f of group.filter((f) => f in all)) {
+                        changed[f] = all[f];
                     }
                 }
             }

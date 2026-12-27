@@ -364,3 +364,46 @@ test('notes can be dismissed for one record or all at once', async () => {
     await mac.dismissConflicts();
     assert.deepEqual(mac.conflicts, []);
 });
+
+test('a file that could not be read is tried again when the app next opens, and when something new arrives', async () => {
+    const {key, remote} = await setup();
+    const path = logPath(B, 1);
+    const line = (id) => JSON.stringify({kind: 'txn', id, op: 'put', clock: '1763112600000-0000', device: B, fields: {x: 1}});
+    const good = await seal(crypto, key, path, `${line('t1')}\n${line('t2')}\n`);
+    await remote.create(path, good.slice(0, -1));
+    const store = memoryStore();
+    const book = await openBook(store, A);
+    await book.pull(remote, crypto, key);
+    assert.equal(book.fileProblems.length, 1);
+
+    await remote.create(logPath(B, 2), await seal(crypto, key, logPath(B, 2), `${line('t3')}\n`));
+    await book.pull(remote, crypto, key);
+    assert.equal(book.fileProblems.length, 1, 'still bad: listed once, not twice');
+    assert.equal(await book.pull(remote, crypto, key), 0, 'nothing new, so nothing is read');
+
+    // The download was cut short; the file itself is fine.
+    remote.files.set(path, good);
+    const reopened = await openBook(store, A);
+    await reopened.pull(remote, crypto, key);
+    assert.deepEqual(reopened.fileProblems, []);
+    assert.equal(live(reopened.winners, 'txn').length, 3);
+    assert.equal(new Set(store.data.seen).size, store.data.seen.length);
+});
+
+test('trying a file again never repeats its notes or judges the clock by an old file', async () => {
+    const {key, remote} = await setup();
+    const day = 24 * 60 * 60 * 1000;
+    const book = await openBook(memoryStore(), A);
+    await book.record(row('t1', '-1.00'), T0);
+    const change = {kind: 'txn', id: 't1', op: 'put', clock: `${T0 + 3 * day}-0000`, device: B, fields: {amount: '-9.00'}};
+    await remote.create(logPath(B, 1), await seal(crypto, key, logPath(B, 1), `${JSON.stringify(change)}\nnot json\n`));
+    await book.pull(remote, crypto, key, T0);
+    assert.deepEqual([book.conflicts.length, book.clockAhead], [1, {[B]: 3 * day}]);
+    await book.dismissConflicts();
+    const later = {...change, id: 't2', clock: `${T0 + 5}-0000`};
+    await remote.create(logPath(B, 2), await seal(crypto, key, logPath(B, 2), `${JSON.stringify(later)}\n`));
+    await book.pull(remote, crypto, key, T0);
+    await remote.create('devices/other/1.txt', Uint8Array.of(1));
+    await book.pull(remote, crypto, key, T0);
+    assert.deepEqual([book.conflicts, book.clockAhead, book.fileProblems.length], [[], {}, 1]);
+});

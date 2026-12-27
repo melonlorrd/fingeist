@@ -17,7 +17,7 @@ flowchart TD
 - **`core/report`** turns transactions into plain, formatted data for each chart. It knows nothing about ECharts.
 - **`ui` only renders** what `core` hands it: formatted text, and sizes for bars and cells.
 - **Plain JavaScript** modules with JSDoc types, bundled by Vite. ECharts draws the line and bar charts.
-- **Offline:** `public/sw.js` caches the app and revalidates the page on each open; `src/platform/updates.js` checks for a newer deploy when the app returns to the foreground and offers a reload.
+- **Offline:** `public/sw.js` caches the app and revalidates the page on each open, saving a new page only once its assets are cached; `src/platform/updates.js` checks for a newer deploy when the app returns to the foreground and offers a reload.
 
 ## Data
 
@@ -92,7 +92,7 @@ Syncs never overlap: a call during a sync shares it, and connecting or replacing
 - **Edits write only what changed,** so edits to different fields on two devices both survive.
 - **Related fields go together.** A transaction's `amount`, `splits` and `refund`, and a transfer's `from` and `to`, are written as a group whenever one changes. They share a stamp, so a merge can't mix one device's amount with another's items.
 - **Deletes are tombstones.** A record is live while some field is newer than its tombstone, so a later edit brings it back.
-- **Malformed data is never dropped:** it stays in the log, is left out of the state, and is listed in the app.
+- **Malformed data is never dropped:** it stays in the log, is left out of the state, and is listed in the app. Its file is read again when the app next opens or something new arrives, so an app update or a repeated download can recover it.
 
 ### Conflicts
 

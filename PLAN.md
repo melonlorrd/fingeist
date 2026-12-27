@@ -9,15 +9,10 @@ Each step ends with `check` and `build` passing, docs updated, a summary and a s
 ## Done
 
 - Committed in `5bb3b0e`: seven data-loss fixes, and wrong budgets and dates. After deploying, update every device: an old version can still overwrite edits to repeat entries.
-- Awaiting review: empty small-purchase thresholds, and unsaved Settings text lost to a sync.
+- Committed in `4ab0096`: empty small-purchase thresholds, and unsaved Settings text lost to a sync.
+- Awaiting review: unreadable sync files are retried, an interrupted update keeps the old version working offline, and bulk recategorise keeps an entry's amount and items together.
 
-## 1. Sync and offline
-
-- Unreadable sync files are marked as seen and never retried; nothing in the app calls `forgetRemote()`.
-- `public/sw.js` caches a new page before its assets, so an interrupted update can break offline use.
-- Bulk recategorise writes `splits` without `amount` and `refund` (`setCategory` in `src/core/entries.js`), against the `TOGETHER` rule.
-
-## 2. Device list
+## 1. Device list
 
 **Confirm the design with the owner before building.**
 
