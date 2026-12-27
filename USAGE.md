@@ -88,7 +88,7 @@ Entries without a time are left out of Time of day; **Add times** lists them.
 ## Settings
 
 - **Project:** name, the fixed currency, and the day months start on (for a salary cycle, such as the 25th).
-- **Small purchases:** the thresholds the dashboard offers.
+- **Small purchases:** the thresholds the dashboard offers. Leave them blank to hide that card.
 - **Repeats:** pause, resume or stop each repeating entry. Entries already added stay, and dates missed while paused are skipped.
 - **Export:** everything as JSON, or the ledger as CSV.
 - **This device:** erase what Fingeist stores here. Synced data stays in the repository.

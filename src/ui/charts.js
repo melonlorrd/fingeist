@@ -47,7 +47,7 @@ const types = {
     spending_calendar: {empty: (c) => c.months.length === 0, render: renderCalendar},
     hour_routine: {empty: (c) => c.hours.every((h) => h.occurrences === 0), render: renderHourRoutine, notes: noTimeNote},
     intent_trends: {empty: (c) => c.intentMonths.length === 0, render: renderIntentTrends, notes: intentNote},
-    small_purchases: {empty: (c) => c.expenseCount === 0, render: renderSmallPurchases},
+    small_purchases: {hidden: (c) => c.small.length === 0, empty: (c) => c.expenseCount === 0, render: renderSmallPurchases},
 };
 
 export function disposeCharts() {

@@ -14,11 +14,22 @@ function section(title, hint, ...children) {
     );
 }
 
+// What is typed but not saved, by field name, so a redraw after a sync doesn't lose it.
+let unsaved = {};
+
 export async function render(container, ctx) {
     const s = ctx.boot.settings;
+    if (ctx.fresh) {
+        unsaved = {};
+    }
     const form = el(
         'form',
-        {className: 'settings'},
+        {
+            className: 'settings',
+            oninput: (event) => {
+                unsaved[event.target.name] = event.target.value;
+            },
+        },
         pageHeader('Settings', 'Project, repeats, sync and export', el('button', {type: 'submit', className: 'primary'}, 'Save settings')),
         el(
             'div',
@@ -26,11 +37,11 @@ export async function render(container, ctx) {
             section(
                 'Project',
                 null,
-                field('Name', el('input', {name: 'name', value: s.name, required: true, autocomplete: 'off'})),
+                field('Name', el('input', {name: 'name', value: unsaved.name ?? s.name, required: true, autocomplete: 'off'})),
                 field('Currency', el('input', {value: s.currency, disabled: true}), 'Fixed when the project was created.'),
                 field(
                     'Months start on day',
-                    el('input', {name: 'monthStart', type: 'number', min: 1, max: 28, value: s.monthStart}),
+                    el('input', {name: 'monthStart', type: 'number', min: 1, max: 28, value: unsaved.monthStart ?? s.monthStart}),
                     'For a salary cycle, e.g. 25. Used by month presets, monthly charts and budgets.',
                 ),
             ),
@@ -39,8 +50,8 @@ export async function render(container, ctx) {
                 'Expenses at or under these amounts are tracked on the dashboard.',
                 field(
                     'Thresholds',
-                    el('input', {name: 'thresholds', value: s.thresholds.join(', '), autocomplete: 'off'}),
-                    `Amounts in ${s.currency}, separated by commas.`,
+                    el('input', {name: 'thresholds', value: unsaved.thresholds ?? s.thresholds.join(', '), autocomplete: 'off'}),
+                    `Amounts in ${s.currency}, separated by commas. Leave blank to hide small purchases from the dashboard.`,
                 ),
             ),
         ),
@@ -48,13 +59,14 @@ export async function render(container, ctx) {
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const data = new FormData(form);
-        const error = await ctx.perform(() =>
-            ctx.app.saveSettings({
+        const error = await ctx.perform(async () => {
+            await ctx.app.saveSettings({
                 name: data.get('name'),
                 thresholds: String(data.get('thresholds') ?? '').split(','),
                 monthStart: data.get('monthStart'),
-            }),
-        );
+            });
+            unsaved = {};
+        });
         ctx.notify(error || 'Settings saved.', Boolean(error));
     });
 

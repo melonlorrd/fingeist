@@ -90,7 +90,8 @@ const settle = async () => {
 
 function assertClean(where) {
     const error = [...document.querySelectorAll('.notice.error')].find((n) => !n.hasAttribute('hidden'));
-    assert.equal(error, undefined, `${where} shows an error: ${error?.textContent}`);
+    // Comparing the node itself would make a failure print the whole fake page, which takes gigabytes.
+    assert.ok(!error, `${where} shows an error: ${error?.textContent}`);
     const text = document.body.textContent ?? '';
     const match = BAD_TEXT.exec(text);
     assert.equal(
@@ -251,7 +252,7 @@ test('every screen and dialog with a full book', async () => {
     await settle();
     assert.ok(document.querySelector('button[aria-label="Remove filter: Food"]'), 'a chosen filter shows as a chip');
     await click('Clear all');
-    assert.equal(document.querySelector('.active-filters'), null, 'Clear all removes every filter');
+    assert.ok(!document.querySelector('.active-filters'), 'Clear all removes every filter');
     const firstRow = () => /** @type {HTMLButtonElement} */ (document.querySelector('button.row'));
     firstRow().click();
     await settle();
@@ -265,7 +266,7 @@ test('every screen and dialog with a full book', async () => {
     order.click();
     await settle();
     assert.equal(dialog().querySelectorAll('[aria-label="Part intent"]').length, 3);
-    assert.equal(dialog().querySelector('[aria-label="Intent"]'), null, 'intent is only ever per item');
+    assert.ok(!dialog().querySelector('[aria-label="Intent"]'), 'intent is only ever per item');
     assert.deepEqual(
         [...dialog().querySelectorAll('[aria-label="Part intent"] .active')].map((b) => b.textContent),
         ['Need', 'Want', 'Want'],
@@ -360,7 +361,7 @@ test('notes about other devices read as sentences, and a deleted entry can be re
     assert.equal(mac.getEntry(cafe).note, 'with Asha', "the deleted entry is back with this device's edit");
     assert.doesNotMatch(notes(), /Cafe/);
     await click('Dismiss');
-    assert.equal(document.querySelector('.sync-notes'), null, 'no notes left');
+    assert.ok(!document.querySelector('.sync-notes'), 'no notes left');
 });
 
 test('a second submit while the first is saving is ignored, and a failed one can be retried', async () => {
@@ -435,4 +436,57 @@ test('an app left open uses the time now, and redraws when the day has changed',
     await settle();
     assert.match(document.querySelector('.summary')?.textContent ?? '', /₹321\.00/, '"This month" reaches today');
     assertClean('a new day');
+});
+
+test('with no small-purchase thresholds the dashboard leaves that card out', async () => {
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => memoryRemote()});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await app.saveEntry({type: 'expense', amount: '80', account: 'new:Cash', category: 'new:Food', date: '2026-11-15', clock: '09:30'});
+    await start(app);
+    assert.match(document.querySelector('.charts')?.parentElement?.parentElement?.textContent ?? '', /Small purchases/);
+    await app.saveSettings({name: 'Home', thresholds: [''], monthStart: 1});
+    await start(app);
+    assertClean('dashboard without thresholds');
+    assert.match(document.body.textContent ?? '', /Spending calendar/);
+    assert.doesNotMatch(document.body.textContent ?? '', /Small purchases/);
+});
+
+test('a sync keeps unsaved Settings text, and saving or leaving clears it', async () => {
+    const remote = memoryRemote();
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => remote});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await app.connect({repo: 'me/data', token: 't', deviceName: 'mac', passphrase: 'correct horse', iterations: 1000});
+    await start(app);
+    const tab = (name) => click(name, document.querySelector('nav') ?? document);
+    const input = (name) => /** @type {HTMLInputElement} */ (document.querySelector(`main input[name="${name}"]`));
+    const type = (name, value) => {
+        input(name).value = value;
+        input(name).dispatchEvent(new Event('input', {bubbles: true}));
+    };
+    const sync = async () => {
+        const before = input('name');
+        document.dispatchEvent(new Event('visibilitychange'));
+        for (let i = 0; i < 50 && input('name') === before; i++) {
+            await settle();
+        }
+        assert.ok(input('name') !== before, 'the sync redrew the screen');
+    };
+    await tab('Settings');
+    type('name', 'Househ');
+    await app.saveSettings({name: 'Home', thresholds: ['70'], monthStart: 1});
+    await sync();
+    assert.deepEqual([input('name').value, input('thresholds').value], ['Househ', '70.00'], 'other fields still update');
+
+    type('name', 'Household');
+    document.querySelector('main form')?.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.equal(app.boot().settings.name, 'Household');
+    await app.saveSettings({name: 'Family', thresholds: ['70'], monthStart: 1});
+    await sync();
+    assert.equal(input('name').value, 'Family', 'nothing unsaved is left after saving');
+
+    type('name', 'Abandoned');
+    await tab('Ledger');
+    await tab('Settings');
+    assert.equal(input('name').value, 'Family');
 });
