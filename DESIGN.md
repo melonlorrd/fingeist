@@ -118,6 +118,10 @@ flowchart TD
 - **Joining always makes a new id,** never reuses one: a device skips its own folder when pulling. The app offers to take the old device off the list instead, and never guesses by name.
 - **Erasing** first tries to remove the device from the list and sync, and goes ahead if that fails.
 
+### Restoring an export
+
+A JSON export holds every live record and the date it was made. Restoring one writes its records as new changes on a device with no project, in one save; device records are left out. An export lists no deletions, so repeat dates missing from it, up to its date, are written as deleted.
+
 ### Clocks
 
 - A device's clock adopts the highest clock it has seen, so a later edit always outranks what it has seen.

@@ -1,4 +1,4 @@
-import {el, field, onSubmitOnce} from './dom.js';
+import {dateText, el, field, formDialog, onSubmitOnce} from './dom.js';
 import {offerReplace, syncFields, syncInput} from './sync.js';
 
 function setupForm(title, intro, fields, submitLabel, onSubmit) {
@@ -37,6 +37,32 @@ export function renderOpenElsewhere(root) {
             ),
         ),
     );
+}
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function confirmRestore(ctx, text, found) {
+    const dates = found.from ? ` from ${dateText(found.from)} to ${dateText(found.to)}` : '';
+    formDialog({
+        title: `Restore ${found.name}?`,
+        fields: [
+            el(
+                'p',
+                {},
+                `${count(found.entries, 'entry', 'entries')}${dates}, ${count(found.accounts, 'account or person', 'accounts and people')} and ${count(found.categories, 'category', 'categories')}, in ${found.currency}.`,
+            ),
+            el(
+                'p',
+                {className: 'muted'},
+                found.exported
+                    ? `Exported on ${dateText(found.exported)}. Changes made after that are not in the file.`
+                    : "This older export doesn't say when it was made. Changes made after it are not in the file, including repeating entries.",
+            ),
+            el('p', {className: 'muted'}, 'To sync it again afterwards, use a new, empty repository.'),
+        ],
+        submitLabel: 'Restore',
+        onSubmit: () => ctx.perform(() => ctx.app.restoreExport(text)),
+    });
 }
 
 export function renderSetup(container, ctx) {
@@ -81,5 +107,21 @@ export function renderSetup(container, ctx) {
         },
     );
 
-    container.replaceChildren(el('div', {className: 'setup-choice'}, create, join));
+    const restore = setupForm(
+        'Restore from an export',
+        "Lost your devices or your synced data? Rebuild the project from Fingeist's JSON export. If your repository and passphrase still work, join instead: that keeps the full history.",
+        field('JSON export', el('input', {name: 'file', type: 'file', accept: '.json,application/json', required: true})),
+        'Check file',
+        async (data) => {
+            const text = await data.get('file').text();
+            try {
+                confirmRestore(ctx, text, ctx.app.describeExport(text));
+                return '';
+            } catch (err) {
+                return String(err?.message ?? err);
+            }
+        },
+    );
+
+    container.replaceChildren(el('div', {className: 'setup-choice'}, create, join, restore));
 }

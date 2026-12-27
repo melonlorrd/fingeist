@@ -244,12 +244,13 @@ export async function openBook(store, deviceId) {
          * Records several changes with one save, so all of them are kept or none.
          * @param {LocalChange[]} changes
          * @param {number} nowMs
+         * @param {Record<string, unknown>} [settings] Device-only settings to keep in the same save.
          */
-        async recordAll(changes, nowMs) {
+        async recordAll(changes, nowMs, settings = {}) {
             for (const change of changes) {
                 apply(change, nextClock(data.clock, nowMs));
             }
-            await persist('winners', 'outbox', 'clock');
+            await store.save({...settings, winners: data.winners, outbox: data.outbox, clock: data.clock});
         },
 
         /** Downloads and merges log files from other devices that haven't been seen yet, or couldn't be read before. */

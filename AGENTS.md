@@ -40,7 +40,7 @@ All of these are built; keep them working.
 - **Accounts and people:** opening balance, rename, merge, archive, delete when unused, balances, settle up.
 - **Categories:** start empty (Uncategorized is built in); colours, rename, merge (undoable), archive, delete; monthly budgets.
 - **Dashboard:** date presets and custom range, account filter, summary cards with comparison, budgets, and the charts in [USAGE.md](USAGE.md#dashboard), with drill-down into the ledger.
-- **Settings:** project name, month start day, small-purchase thresholds (default ₹100/250/500/1000), repeats, export to JSON and CSV, erase device.
+- **Settings:** project name, month start day, small-purchase thresholds (default ₹100/250/500/1000), repeats, export to JSON and CSV, restore a JSON export on an empty device, erase device.
 - **Sync:** encrypted through a private GitHub repository, with notes for real conflicts, restorable deletes, fixable unreadable entries and wrong-clock warnings. A device list: rename, remove, and replace an old device when joining.
 
 ## How to work

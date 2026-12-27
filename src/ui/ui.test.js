@@ -572,3 +572,35 @@ test('choosing Repeat asks for an optional end date', async () => {
     await settle();
     assert.deepEqual([app.boot().recurring[0].every, app.boot().recurring[0].until], ['month', '2027-01-20']);
 });
+
+test('restoring from an export: a wrong file is explained, a good one is confirmed first', async () => {
+    const open = () => createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => memoryRemote()});
+    const old = await open();
+    await old.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await old.saveEntry({type: 'expense', amount: '80', account: 'new:Cash', category: 'new:Food', date: '2026-11-14', clock: ''});
+    const app = await open();
+    await start(app);
+    const form = /** @type {HTMLFormElement} */ (document.querySelectorAll('form')[2]);
+    const submit = async (text) => {
+        const transfer = new page.DataTransfer();
+        transfer.items.add(new page.File([text], 'Home.json', {type: 'application/json'}));
+        /** @type {any} */ (form.querySelector('input[type="file"]')).files = transfer.files;
+        form.dispatchEvent(new Event('submit', {cancelable: true}));
+        for (let i = 0; i < 20; i++) {
+            await settle();
+        }
+    };
+    await submit('hello');
+    assert.match(form.querySelector('.error')?.textContent ?? '', /not a Fingeist JSON export/);
+    assert.equal(dialog().open, false);
+    await submit(old.exportJson());
+    assert.match(dialog().textContent ?? '', /Restore Home\?.*1 entry from .* 1 account or person and 1 category, in INR/);
+    assertClean('restore dialog');
+    assert.equal(app.boot().needsSetup, true, 'nothing is saved before confirming');
+    dialog()
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.equal(app.ledger().count, 1);
+    assertClean('after restoring');
+});

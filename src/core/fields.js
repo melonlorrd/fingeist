@@ -89,6 +89,22 @@ export function transferFields(input, decimals) {
     return fields;
 }
 
+/** A new project's fixed details, checked. */
+export function projectMeta({name, currency, decimals, created}) {
+    const meta = {
+        name: String(name ?? '').trim(),
+        currency: String(currency ?? '')
+            .trim()
+            .toUpperCase(),
+        decimals,
+        ...(created ? {created} : {}),
+    };
+    if (!meta.name || !/^[A-Z]{3,8}$/.test(meta.currency) || !Number.isInteger(decimals) || decimals < 0 || decimals > 4) {
+        throw new Error('Enter a project name, a currency code such as INR, and 0 to 4 decimal places');
+    }
+    return meta;
+}
+
 export function categoryFields(input) {
     const fields = {name: String(input.name ?? '').trim(), color: String(input.color ?? '')};
     parseCategory('check', fields);

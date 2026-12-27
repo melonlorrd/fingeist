@@ -499,6 +499,67 @@ test('export gives readable JSON and CSV', async () => {
     assert.equal(app.ledger().days[0].rows[0].amount.text, '\u2212₹120.50');
 });
 
+test('an export restores the whole project on an empty device, which can then sync', async () => {
+    const {app, clock} = await withProject();
+    await app.saveEntry({...expense, note: 'with "quotes"'});
+    await app.saveEntry({
+        ...expense,
+        category: 'new:Snacks',
+        splits: [
+            {person: 'new:Rahul', amount: '30'},
+            {category: 'new:Snacks', amount: '20'},
+        ],
+    });
+    await app.saveEntry({type: 'transfer', amount: '5', from: ids(app).Cash, to: 'new:Bank', note: '', date: '2026-11-15', clock: ''});
+    await app.saveEntry({...expense, merchant: 'Gym', date: '2026-08-10', clock: '', repeat: {every: 'month'}});
+    await app.deleteEntry(app.ledger({search: 'gym'}).days[1].rows[0].id);
+    await app.setBudget(ids(app).Food, '1000');
+    await app.mergeCategory(ids(app).Snacks, ids(app).Food);
+    await app.saveSettings({name: 'Household', thresholds: ['70'], monthStart: 25});
+    const text = app.exportJson();
+    assert.equal(app.describeExport(text).entries, 6);
+
+    const laterClock = fakeClock(clock.now().ms + 31 * 86400000);
+    const fresh = await newApp(memoryRemote(), memoryStore(), laterClock);
+    await assert.rejects(fresh.app.restoreExport('{}'), /not a Fingeist/);
+    assert.equal(fresh.app.boot().needsSetup, true, 'a refused file leaves the device empty');
+    await fresh.app.restoreExport(text);
+    const dates = fresh.app.ledger({search: 'gym'}).days.map((d) => d.date);
+    assert.deepEqual(dates, ['2026-12-10', '2026-11-10', '2026-09-10', '2026-08-10'], 'October stays deleted; December fell due since');
+    await fresh.app.deleteEntry(fresh.app.ledger({search: 'gym'}).days[0].rows[0].id);
+    const parse = (json) => {
+        const {exported, ...rest} = JSON.parse(json);
+        return rest;
+    };
+    assert.deepEqual(parse(fresh.app.exportJson()), parse(text), 'everything else is the same');
+    assert.deepEqual([fresh.app.boot().problems, fresh.app.boot().projectName], [[], 'Household']);
+    await assert.rejects(fresh.app.restoreExport(text), /already exists/);
+
+    const again = await newApp(fresh.remote, fresh.store, laterClock);
+    assert.equal(again.app.ledger().count, 6, 'it survives a restart');
+    await again.app.connect(SYNC);
+    const phone = await newApp(fresh.remote, memoryStore(), laterClock);
+    await phone.app.join(SYNC);
+    assert.equal(phone.app.ledger().count, 6);
+});
+
+test('a restore that cannot be saved leaves nothing on the device', async () => {
+    const {app} = await withProject();
+    await app.saveEntry(expense);
+    const text = app.exportJson();
+    const store = memoryStore();
+    const fresh = await newApp(memoryRemote(), store);
+    const before = structuredClone(store.data);
+    const real = store.save;
+    store.save = async () => {
+        throw new Error('disk full');
+    };
+    await assert.rejects(fresh.app.restoreExport(text), /disk full/);
+    store.save = real;
+    assert.deepEqual(store.data, before);
+    assert.equal(fresh.app.boot().needsSetup, true);
+});
+
 test('local only: no sync until connected, and everything survives a restart', async () => {
     const {app, store, remote, clock} = await withProject();
     await app.saveEntry(expense);

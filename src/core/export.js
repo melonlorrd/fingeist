@@ -4,10 +4,10 @@ import {formatMoney} from './money.js';
 import {accountName, categoryName} from './report/amount.js';
 import {KINDS, live} from './state.js';
 
-/** Every live record, decrypted, grouped by kind. */
-export function exportJson(winners, meta) {
+/** Every live record, decrypted, grouped by kind, with the date it was made. import.js reads it back. */
+export function exportJson(winners, meta, exported) {
     const records = Object.fromEntries(KINDS.map((kind) => [kind, live(winners, kind).map((r) => ({id: r.id, ...r.data}))]));
-    return `${JSON.stringify({app: 'fingeist', format: 1, meta, records}, null, 2)}\n`;
+    return `${JSON.stringify({app: 'fingeist', format: 1, exported, meta, records}, null, 2)}\n`;
 }
 
 const HEADER = ['id', 'date', 'time', 'type', 'amount', 'account', 'to_account', 'category', 'item', 'merchant', 'note', 'tags', 'intent'];

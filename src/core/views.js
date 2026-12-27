@@ -254,7 +254,7 @@ export function viewsApi(ws) {
             return ledgerView(b.txns, b.transfers, b.project, query);
         },
 
-        exportJson: () => exportJson(book.winners, local.meta),
+        exportJson: () => exportJson(book.winners, local.meta, ws.today()),
         exportCsv: () => exportCsv(ws.view()),
         /** Forgets the notes about one record, or every note when no record is given. */
         dismissConflicts: (kind = '', id = '') => book.dismissConflicts(kind, id),

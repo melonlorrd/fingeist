@@ -77,10 +77,11 @@ export async function openWorkspace({store, crypto, clock}) {
             return book.record({kind, id, op: 'delete'}, clock.now().ms);
         },
 
-        /** Writes several changes with one save. */
-        putAll(/** @type {import('./book.js').LocalChange[]} */ changes) {
+        /** Writes several changes with one save, along with any device-only settings. */
+        async putAll(/** @type {import('./book.js').LocalChange[]} */ changes, /** @type {Record<string, unknown>} */ settings = {}) {
             cached = null;
-            return book.recordAll(changes, clock.now().ms);
+            await book.recordAll(changes, clock.now().ms, settings);
+            Object.assign(local, settings);
         },
 
         /**

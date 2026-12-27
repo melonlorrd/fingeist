@@ -6,10 +6,11 @@ Hints sit behind the round **(i)** buttons next to titles and fields; tap one to
 
 ## First start
 
-The first screen offers two paths:
+The first screen offers three paths:
 
 - **Start a new project** on your first device. Pick a name, a currency code (INR by default) and its decimal places. The currency can't be changed later.
 - **Join from another device** if you already sync elsewhere. See [Sync](#sync).
+- **Restore from an export** if you lost your devices or synced data. See [Restoring an export](#restoring-an-export).
 
 Your data lives in this browser until you set up sync.
 
@@ -144,6 +145,17 @@ Two other notices may appear:
 
 - **Some entries can't be shown:** usually left by an older version of the app. *Open to fix* lets you correct and save it, or *Delete* it.
 - **A device has the wrong time:** one device's clock is days ahead, so its edits win until it is fixed. Check its date and time settings.
+
+## Restoring an export
+
+The JSON export in Settings can rebuild your project on a device that has none. If your repository and passphrase still work, join instead: that keeps the full history.
+
+1. On the first screen, choose the file under **Restore from an export**. Fingeist checks it and shows what it holds.
+2. Choose **Restore**.
+3. To sync again, set it up with a **new, empty** repository.
+
+- Changes made after the export are not in it, so export now and then. The file is not encrypted; keep it somewhere safe.
+- Exports from older versions have no date. After restoring one, add repeating entries that fell due since by hand.
 
 ## Offline and updates
 

@@ -4,6 +4,8 @@
 import {catalogApi} from './catalog.js';
 import {devicesApi} from './devices.js';
 import {entriesApi} from './entries.js';
+import {projectMeta} from './fields.js';
+import {describeExport, readExport, restoreChanges} from './import.js';
 import {githubRemote} from './remote/github.js';
 import {syncApi} from './syncing.js';
 import {viewsApi} from './views.js';
@@ -43,23 +45,22 @@ export async function createApp({store, crypto, fetch, clock, makeRemote = (conf
             if (ws.local.meta) {
                 throw new Error('A project already exists on this device');
             }
-            const meta = {
-                name: String(name).trim(),
-                currency: String(currency).trim().toUpperCase(),
-                decimals: Number(decimals),
-                created: ws.today(),
-            };
-            const valid =
-                meta.name &&
-                /^[A-Z]{3,8}$/.test(meta.currency) &&
-                Number.isInteger(meta.decimals) &&
-                meta.decimals >= 0 &&
-                meta.decimals <= 4;
-            if (!valid) {
-                throw new Error('Enter a project name, a currency code such as INR, and 0 to 4 decimal places');
-            }
+            const meta = projectMeta({name, currency, decimals: Number(decimals), created: ws.today()});
             ws.invalidate();
             await ws.remember({meta});
+        },
+
+        /** What a JSON export holds; throws when it can't be restored. */
+        describeExport: (text) => describeExport(readExport(text)),
+
+        /** Rebuilds the project of a JSON export on this empty device, in one save. */
+        async restoreExport(text) {
+            if (ws.local.meta) {
+                throw new Error('A project already exists on this device');
+            }
+            const file = readExport(text);
+            await ws.putAll(restoreChanges(file, ws.today()), {meta: file.meta});
+            await ws.applyDue();
         },
 
         /** Removes everything this app stored on this device; the remote is untouched. Start a new app afterwards. */
