@@ -2,6 +2,7 @@
 // of it runs under node --test.
 
 import {catalogApi} from './catalog.js';
+import {devicesApi} from './devices.js';
 import {entriesApi} from './entries.js';
 import {githubRemote} from './remote/github.js';
 import {syncApi} from './syncing.js';
@@ -18,7 +19,10 @@ export {NEW_PREFIX} from './catalog.js';
  *   makeRemote?: (config: {repo: string, token: string}) => import('./types.js').Remote}} services
  */
 export async function createApp({store, crypto, fetch, clock, makeRemote = (config) => githubRemote({fetch, ...config})}) {
-    const ws = await openWorkspace({store, crypto, clock});
+    let erased = false;
+    // A sync still running when the device is erased must not write anything back.
+    const writable = {...store, save: async (entries) => (erased ? undefined : store.save(entries))};
+    const ws = await openWorkspace({store: writable, crypto, clock});
     const views = viewsApi(ws);
     const sync = syncApi(ws, makeRemote);
     await ws.applyDue();
@@ -27,6 +31,7 @@ export async function createApp({store, crypto, fetch, clock, makeRemote = (conf
         ...views,
         ...entriesApi(ws),
         ...catalogApi(ws),
+        ...devicesApi(ws),
         ...sync,
 
         boot() {
@@ -59,6 +64,7 @@ export async function createApp({store, crypto, fetch, clock, makeRemote = (conf
 
         /** Removes everything this app stored on this device; the remote is untouched. Start a new app afterwards. */
         async eraseDevice() {
+            erased = true;
             await store.clear();
         },
     };

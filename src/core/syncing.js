@@ -61,7 +61,7 @@ export function syncApi(ws, makeRemote) {
 
     async function finishConnect(config, key, name) {
         await ws.remember({remote: config, key});
-        await ws.put('device', local.deviceId, {name: String(name ?? '').trim() || 'This device'});
+        await ws.put('device', local.deviceId, {name: String(name ?? '').trim() || 'Unnamed device'});
         status = {state: 'idle', message: '', lastSync: null};
         return syncAfresh();
     }
@@ -124,6 +124,14 @@ export function syncApi(ws, makeRemote) {
             await makeRemote(config).check();
             await ws.remember({remote: config});
             return syncAfresh();
+        },
+
+        /** Takes this device off the list and tries to sync that, before it is erased. Being offline is not an error. */
+        async leaveSync() {
+            if (local.remote) {
+                await ws.remove('device', local.deviceId);
+                await syncAfresh();
+            }
         },
 
         async changePassphrase(oldPassphrase, newPassphrase, iterations) {

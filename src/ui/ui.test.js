@@ -490,3 +490,59 @@ test('a sync keeps unsaved Settings text, and saving or leaving clears it', asyn
     await tab('Settings');
     assert.equal(input('name').value, 'Family');
 });
+
+test('joining offers to replace an old device, and Settings lists, renames and removes them', async () => {
+    const remote = memoryRemote();
+    const sync = {repo: 'me/data', token: 't', passphrase: 'correct horse', iterations: 1000};
+    const open = () => createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => remote});
+    const mac = await open();
+    await mac.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await mac.connect({...sync, deviceName: 'mac'});
+    const old = await open();
+    await old.join({...sync, deviceName: 'old phone'});
+
+    const app = await open();
+    await start(app);
+    const form = /** @type {HTMLFormElement} */ (document.querySelectorAll('form')[1]);
+    for (const [name, value] of Object.entries({repo: sync.repo, token: 't', deviceName: 'phone', passphrase: sync.passphrase})) {
+        /** @type {HTMLInputElement} */ (form.querySelector(`input[name="${name}"]`)).value = value;
+    }
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    for (let i = 0; i < 200 && !dialog().open; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.match(dialog().textContent ?? '', /Does this replace an old device\?/);
+    assertClean('replace dialog');
+    const select = /** @type {HTMLSelectElement} */ (dialog().querySelector('select'));
+    select.value = app.devices().find((d) => d.name === 'old phone')?.id ?? '';
+    await click('Done', dialog());
+    dialog()
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    const names = () => app.devices().map((d) => d.name);
+    assert.deepEqual(names(), ['phone', 'mac']);
+
+    await click('Settings', document.querySelector('nav') ?? document);
+    assertClean('settings with devices');
+    const openRow = async (name) => {
+        const row = [...document.querySelectorAll('main button.row')].find((b) => b.querySelector('strong')?.textContent === name);
+        assert.ok(row, `no row for ${name}`);
+        /** @type {HTMLButtonElement} */ (row).click();
+        await settle();
+    };
+    await openRow('phone');
+    assert.match(dialog().textContent ?? '', /This device · Last change/);
+    assert.equal(buttons('Remove from list', dialog()).length, 0, 'this device is removed by erasing it');
+    /** @type {HTMLInputElement} */ (dialog().querySelector('input[name="device"]')).value = 'My phone';
+    dialog()
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.deepEqual(names(), ['My phone', 'mac']);
+    await openRow('mac');
+    await click('Remove from list', dialog());
+    await click('Remove', dialog());
+    assert.deepEqual(names(), ['My phone']);
+    assertClean('after removing a device');
+});

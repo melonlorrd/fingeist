@@ -40,6 +40,11 @@ export function wallTimeOf(clock) {
     return counter === 0 ? ms : null;
 }
 
+/** The milliseconds part of a stamp, whichever device's time it came from. */
+export function clockMs(clock) {
+    return parts(clock)[0];
+}
+
 export function laterClock(a, b) {
     return a > b ? a : b;
 }

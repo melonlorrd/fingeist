@@ -1,5 +1,5 @@
-import {closeDialog, el, field, formDialog, infoTip, pageHeader} from './dom.js';
-import {eraseDevice, syncCard} from './sync.js';
+import {closeDialog, confirmDialog, el, field, formDialog, infoTip, pageHeader} from './dom.js';
+import {eraseDevice, lastChangeText, syncCard} from './sync.js';
 
 const EVERY = {day: 'every day', week: 'every week', month: 'every month', year: 'every year'};
 
@@ -77,6 +77,7 @@ export async function render(container, ctx) {
             {className: 'settings-grid'},
             repeatsCard(ctx),
             syncCard(ctx),
+            devicesCard(ctx),
             section(
                 'Export',
                 'A readable copy of everything, decrypted, to keep or open elsewhere.',
@@ -98,6 +99,57 @@ export async function render(container, ctx) {
             ),
         ),
     );
+}
+
+function devicesCard(ctx) {
+    const devices = ctx.app.devices();
+    const detail = (d) => `${d.current ? 'This device · ' : ''}${lastChangeText(d)}`;
+    return devices.length === 0
+        ? null
+        : section(
+              'Devices',
+              "Removing a device only tidies this list: everything it added stays, and it isn't blocked. If you lost one, revoke its GitHub token too.",
+              el(
+                  'ul',
+                  {className: 'card rows'},
+                  devices.map((d) =>
+                      el(
+                          'li',
+                          {},
+                          el(
+                              'button',
+                              {type: 'button', className: 'row', onclick: () => openDevice(ctx, d, detail(d))},
+                              el('span'),
+                              el('span', {className: 'what'}, el('strong', {}, d.name), el('small', {className: 'muted'}, detail(d))),
+                              el('span'),
+                              el('span'),
+                          ),
+                      ),
+                  ),
+              ),
+          );
+}
+
+function openDevice(ctx, device, detail) {
+    const remove = async () => {
+        closeDialog();
+        const message = `Remove ${device.name} from the list? Everything it added stays. This doesn't block it: if you lost it, revoke its GitHub token too.`;
+        if (await confirmDialog(message, 'Remove')) {
+            const error = await ctx.perform(() => ctx.app.removeDevice(device.id));
+            if (error) {
+                ctx.notify(error, true);
+            }
+        }
+    };
+    formDialog({
+        title: device.name,
+        fields: [
+            el('p', {className: 'muted'}, detail),
+            field('Name', el('input', {name: 'device', value: device.name, required: true, autocomplete: 'off'})),
+        ],
+        actions: device.current ? [] : [el('button', {type: 'button', className: 'quiet danger', onclick: remove}, 'Remove from list')],
+        onSubmit: (data) => ctx.perform(() => ctx.app.renameDevice(device.id, data.get('device'))),
+    });
 }
 
 function repeatsCard(ctx) {

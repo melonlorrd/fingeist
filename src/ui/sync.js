@@ -1,4 +1,4 @@
-import {confirmDialog, el, field, formDialog} from './dom.js';
+import {confirmDialog, dateText, el, field, formDialog} from './dom.js';
 
 const TOKEN_HINT = 'A fine-grained GitHub token limited to this repository, with Contents: read and write. Make one per device.';
 
@@ -135,15 +135,53 @@ function openPassphrase(ctx) {
     });
 }
 
+/** A device's last known change, for reading. */
+export function lastChangeText(device) {
+    return device.lastChange ? `Last change ${dateText(device.lastChange)}` : 'No changes yet';
+}
+
+/** After joining: an old entry for the same phone or laptop can be taken off the list. Shown only if there are others. */
+export function offerReplace(ctx) {
+    const others = ctx.app.devices().filter((d) => !d.current);
+    if (others.length === 0) {
+        return;
+    }
+    formDialog({
+        title: 'Does this replace an old device?',
+        fields: [
+            field(
+                'Device',
+                el(
+                    'select',
+                    {name: 'device'},
+                    el('option', {value: ''}, 'No, keep them all'),
+                    others.map((d) => el('option', {value: d.id}, `${d.name} · ${lastChangeText(d)}`)),
+                ),
+            ),
+            el(
+                'p',
+                {className: 'muted'},
+                'If you reinstalled or cleared this browser, pick its old entry to take it off the list. Everything it added stays.',
+            ),
+        ],
+        submitLabel: 'Done',
+        onSubmit: (data) => (data.get('device') ? ctx.perform(() => ctx.app.removeDevice(data.get('device'))) : ''),
+    });
+}
+
+const LEAVE_TIMEOUT_MS = 8000;
+
 export async function eraseDevice(ctx) {
     const connected = ctx.app.syncStatus().connected;
     const pending = ctx.app.syncStatus().pending;
     const warning = !connected
         ? 'This project is not synced anywhere. Erasing it deletes it for good.'
         : pending > 0
-          ? `${pending} changes have not synced yet and will be lost. The synced data stays in the repository.`
+          ? `${pending} changes have not synced yet and will be lost if they can't sync now. The synced data stays in the repository.`
           : 'The synced data stays in the repository, so you can join it again.';
     if (await confirmDialog(`Erase everything Fingeist stores on this device? ${warning}`, 'Erase this device')) {
+        // Off the list on the other devices too, but a slow or missing connection must not hold up erasing.
+        await Promise.race([ctx.app.leaveSync().catch(() => {}), new Promise((resolve) => setTimeout(resolve, LEAVE_TIMEOUT_MS))]);
         await ctx.app.eraseDevice();
         window.location.reload();
     }

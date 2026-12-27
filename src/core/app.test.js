@@ -1037,3 +1037,93 @@ test('resuming a paused repeat skips the dates it missed, on every device', asyn
     await mac.sync();
     assert.equal(dates(mac)[0], '2026-11-21', 'and it carries on from there');
 });
+
+test('devices: listed with their last change, renamed, and removed without losing their entries', async () => {
+    const {mac, phone, phoneClock, syncAll} = await twoDevices();
+    phoneClock.advance(2 * 86400000);
+    await phone.saveEntry(expense);
+    await syncAll();
+    const list = (app) => app.devices().map((d) => [d.name, d.current, d.lastChange]);
+    assert.deepEqual(list(mac), [
+        ['mac', true, '2026-11-15'],
+        ['iphone', false, '2026-11-17'],
+    ]);
+    const [own, other] = mac.devices();
+    await mac.renameDevice(other.id, ' Old iPhone ');
+    await assert.rejects(mac.renameDevice(other.id, ' '), /name is required/);
+    await assert.rejects(mac.removeDevice(own.id), /erase it/);
+    await syncAll();
+    assert.equal(phone.devices()[0].name, 'Old iPhone');
+
+    const id = phone.ledger().days[0].rows[0].id;
+    await mac.saveEntry({...mac.getEntry(id), note: 'mine'});
+    phoneClock.advance(1000);
+    await phone.saveEntry({...phone.getEntry(id), note: 'theirs'});
+    await phone.sync();
+    await mac.removeDevice(other.id);
+    await syncAll();
+    assert.deepEqual(
+        mac.devices().map((d) => d.name),
+        ['mac'],
+    );
+    assert.equal(mac.ledger().count, 1, 'its entries stay');
+    assert.equal(mac.boot().conflicts[0].by, 'Old iPhone (removed)', 'notes still name it');
+    assert.deepEqual([phone.devices()[0].name, phone.boot().conflicts], ['Old iPhone', []], 'it still sees itself');
+});
+
+test('a device joining later still gets the entries of a removed one', async () => {
+    const remote = memoryRemote();
+    const mac = (await newApp(remote)).app;
+    await mac.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    assert.deepEqual(mac.devices(), [], 'no list without sync');
+    await mac.connect(SYNC);
+    const phone = (await newApp(remote)).app;
+    await phone.join({...SYNC, deviceName: ''});
+    await phone.saveEntry(expense);
+    await phone.sync();
+    await mac.sync();
+    const [, old] = mac.devices();
+    assert.equal(old.name, 'Unnamed device');
+    await mac.removeDevice(old.id);
+    await mac.sync();
+    const tablet = (await newApp(remote)).app;
+    await tablet.join({...SYNC, deviceName: 'tablet'});
+    assert.equal(tablet.ledger().count, 1);
+    assert.deepEqual(
+        tablet
+            .devices()
+            .map((d) => d.name)
+            .sort(),
+        ['mac', 'tablet'],
+    );
+});
+
+test('erasing takes the device off the list when online, and works offline', async () => {
+    for (const online of [true, false]) {
+        const remote = memoryRemote();
+        const mac = (await newApp(remote)).app;
+        await mac.createProject({name: 'Home', currency: 'INR', decimals: 2});
+        await mac.connect(SYNC);
+        const phone = await newApp(remote);
+        await phone.app.join({...SYNC, deviceName: 'iphone'});
+        await phone.app.saveEntry(expense);
+        if (!online) {
+            remote.failNext(new TypeError('Failed to fetch'));
+        }
+        await phone.app.leaveSync();
+        await phone.app.eraseDevice();
+        assert.deepEqual(phone.store.data, {});
+        await mac.sync();
+        assert.deepEqual([mac.devices().length, mac.ledger().count], online ? [1, 1] : [2, 0]);
+    }
+});
+
+test('a sync still running when the device is erased writes nothing back', async () => {
+    const {app, store} = await withProject();
+    await app.connect(SYNC);
+    await app.saveEntry(expense);
+    const running = app.sync();
+    await app.eraseDevice();
+    await running;
+    assert.deepEqual(store.data, {});
+});

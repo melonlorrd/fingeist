@@ -144,7 +144,7 @@ export function viewsApi(ws) {
                 kind,
                 id,
                 title: recordTitle(kind, values, project),
-                by: ws.view().devices[last.by] || 'Another device',
+                by: ws.deviceName(last.by) || 'Another device',
                 type: !live && deleted ? 'deleted' : notes.some((n) => n.type === 'restored') ? 'restored' : 'changed',
                 changes: [...changes.values()],
                 canOpen: live && (kind === 'txn' || kind === 'transfer'),
@@ -230,7 +230,7 @@ export function viewsApi(ws) {
                 conflicts: conflictsView(),
                 clockWarnings: Object.entries(book.clockAhead).map(([device, ms]) => {
                     const days = Math.max(1, Math.round(ms / DAY_MS));
-                    return `The clock on ${ws.view().devices[device] || 'another device'} is ${days === 1 ? '1 day' : `${days} days`} ahead of this one. Until it is fixed, its edits win over ones made at the same time on your other devices. Check its date and time settings.`;
+                    return `The clock on ${ws.deviceName(device) || 'another device'} is ${days === 1 ? '1 day' : `${days} days`} ahead of this one. Until it is fixed, its edits win over ones made at the same time on your other devices. Check its date and time settings.`;
                 }),
             };
         },

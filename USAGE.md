@@ -91,6 +91,7 @@ Entries without a time are left out of Time of day; **Add times** lists them.
 - **Small purchases:** the thresholds the dashboard offers. Leave them blank to hide that card.
 - **Repeats:** pause, resume or stop each repeating entry. Entries already added stay, and dates missed while paused are skipped.
 - **Export:** everything as JSON, or the ledger as CSV.
+- **Devices** (with sync): see each device and its last change, rename it, or remove an old one. See [Your devices](#your-devices).
 - **This device:** erase what Fingeist stores here. Synced data stays in the repository.
 
 ## Sync
@@ -108,6 +109,16 @@ Keep the passphrase in a password manager. Without it, no new device can read th
 ### Join from another device
 
 On the first screen of a new device, choose **Join from another device** with the same repository and passphrase and a new token.
+
+If you reinstalled the app or cleared the browser, it joins as a new device. Fingeist asks whether it replaces an old one; pick the old one to take it off the list.
+
+### Your devices
+
+Settings, Devices lists every device that syncs. Tap one to rename it or choose **Remove from list**.
+
+- Removing only tidies the list. Everything the device added stays.
+- **It doesn't block the device.** If you lost one, also revoke its GitHub token. It may still hold data it already synced.
+- **Erase this device** takes it off the list too, if it can reach GitHub.
 
 ### What the status means
 

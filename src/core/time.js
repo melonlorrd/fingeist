@@ -81,6 +81,12 @@ export function offsetText(minutesEast) {
     return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
+/** The date at a moment, in ms, for an offset such as "+05:30". */
+export function dateAt(ms, offset) {
+    const minutes = Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6));
+    return new Date(ms + (offset.startsWith('-') ? -minutes : minutes) * 60000).toISOString().slice(0, 10);
+}
+
 /** A stored time from a date, an "HH:MM" clock and an offset such as "+05:30". */
 export function stamp(date, clock, offset) {
     const m = CLOCK.exec(clock);

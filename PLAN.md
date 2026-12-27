@@ -1,4 +1,4 @@
-# Plan: known bugs, then the device list
+# Plan
 
 A working document; delete it when the work is done. AGENTS.md's rules apply throughout.
 
@@ -10,29 +10,8 @@ Each step ends with `check` and `build` passing, docs updated, a summary and a s
 
 - Committed in `5bb3b0e`: seven data-loss fixes, and wrong budgets and dates. After deploying, update every device: an old version can still overwrite edits to repeat entries.
 - Committed in `4ab0096`: empty small-purchase thresholds, and unsaved Settings text lost to a sync.
-- Awaiting review: unreadable sync files are retried, an interrupted update keeps the old version working offline, and bulk recategorise keeps an entry's amount and items together.
-
-## 1. Device list
-
-**Confirm the design with the owner before building.**
-
-**Problem:** clearing browser data or reinstalling loses the device id, so joining again registers a new device. Old ones pile up, and the app can't show, rename or remove them.
-
-**Rules**
-
-- Never delete a device's folder: new devices rebuild the book from all of them.
-- Never reuse an old id when joining again: a device skips its own folder when pulling, and its file numbers would clash.
-
-**Design**
-
-- A Devices list in Settings: name, "This device", and the time of its latest known change.
-- **Rename** writes the `device` record's `name`.
-- **Remove from list** writes a normal delete for the `device` record. Entries stay, and notes can still say "iPhone (removed)".
-- **After joining,** offer "Does this replace one of them?" and remove the chosen one. Never decide by matching names.
-- **Erase this device** first tries to remove itself from the list and sync; erasing must still work if that fails.
-- Say plainly that removing is only tidying. For a lost device, revoke its GitHub token.
-
-**Tests:** a removed device's entries remain, including on a device that joins later; its name still shows in notes; rename syncs; joining as a replacement removes only the chosen device; erase works offline.
+- Committed in `8ed0801`: unreadable sync files are retried, app updates are safe offline, bulk recategorise keeps amount and items together.
+- Awaiting review: the device list.
 
 ## Needs the owner's decision
 

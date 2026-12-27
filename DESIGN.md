@@ -111,6 +111,13 @@ flowchart TD
 - Replacing a generated repeat entry nobody has edited is never a conflict.
 - Saving or deleting an entry clears its notes.
 
+### Devices
+
+- A device is a `device` record with its name, and the folder of everything it wrote.
+- **Removing one** writes a normal delete for the record. Its folder stays, because new devices rebuild the book from every folder. Notes still name it, as "iPhone (removed)".
+- **Joining always makes a new id,** never reuses one: a device skips its own folder when pulling. The app offers to take the old device off the list instead, and never guesses by name.
+- **Erasing** first tries to remove the device from the list and sync, and goes ahead if that fails.
+
 ### Clocks
 
 - A device's clock adopts the highest clock it has seen, so a later edit always outranks what it has seen.

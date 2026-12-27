@@ -7,6 +7,7 @@ import {
     cycleEnd,
     cycleOf,
     cycleStart,
+    dateAt,
     daysBetween,
     isDate,
     mondayFirst,
@@ -97,6 +98,14 @@ test('stamp and offsetText', () => {
     ]) {
         assert.throws(() => stamp(date, clock, '+00:00'));
     }
+});
+
+test('dateAt gives the local date of a moment', () => {
+    const ms = Date.UTC(2026, 10, 15, 20, 0);
+    assert.deepEqual(
+        ['+05:30', '+00:00', '-05:00', '-21:00'].map((offset) => dateAt(ms, offset)),
+        ['2026-11-16', '2026-11-15', '2026-11-15', '2026-11-14'],
+    );
 });
 
 test('month cycles with a start day', () => {

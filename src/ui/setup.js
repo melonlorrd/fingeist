@@ -1,5 +1,5 @@
 import {el, field, onSubmitOnce} from './dom.js';
-import {syncFields, syncInput} from './sync.js';
+import {offerReplace, syncFields, syncInput} from './sync.js';
 
 function setupForm(title, intro, fields, submitLabel, onSubmit) {
     const message = el('p', {className: 'error', hidden: true});
@@ -67,13 +67,18 @@ export function renderSetup(container, ctx) {
         'Already using Fingeist with sync on another device? Enter the same repository and passphrase, with a token made for this device.',
         syncFields(false),
         'Join',
-        (data) =>
-            ctx.perform(async () => {
+        async (data) => {
+            const error = await ctx.perform(async () => {
                 const status = await ctx.app.join(syncInput(data));
                 if (status.state !== 'idle') {
                     ctx.notify(`Joined, but the first sync did not finish: ${status.message}`, true);
                 }
-            }),
+            });
+            if (!error) {
+                offerReplace(ctx);
+            }
+            return error;
+        },
     );
 
     container.replaceChildren(el('div', {className: 'setup-choice'}, create, join));

@@ -4,7 +4,7 @@ import {openBook} from './book.js';
 import {ZERO_CLOCK} from './clock.js';
 import {buildBook, resolver} from './records.js';
 import {dueEntries} from './recurring.js';
-import {liveRecord} from './state.js';
+import {liveRecord, recordState} from './state.js';
 import {ulid} from './ulid.js';
 
 // Fields that only make sense together. Writing them as one change gives them one stamp, so a merge takes all of them
@@ -48,6 +48,13 @@ export async function openWorkspace({store, crypto, clock}) {
         view() {
             cached ??= buildBook(book.winners, local.meta);
             return cached;
+        },
+
+        /** A device's name for notes, marked when it was removed from the list; '' when unknown. */
+        deviceName(/** @type {string} */ id) {
+            const state = recordState(book.winners, 'device', id);
+            const name = String(state?.values.name ?? '');
+            return name && !state?.live ? `${name} (removed)` : name;
         },
 
         invalidate() {
