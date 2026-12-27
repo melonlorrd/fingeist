@@ -362,3 +362,77 @@ test('notes about other devices read as sentences, and a deleted entry can be re
     await click('Dismiss');
     assert.equal(document.querySelector('.sync-notes'), null, 'no notes left');
 });
+
+test('a second submit while the first is saving is ignored, and a failed one can be retried', async () => {
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => memoryRemote()});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await app.createAccount({name: 'Cash'});
+    await start(app);
+    await click('Entry');
+    const form = /** @type {HTMLFormElement} */ (dialog().querySelector('form'));
+    const submitButton = /** @type {HTMLButtonElement} */ (form.querySelector('button[type="submit"]'));
+    const amount = /** @type {HTMLInputElement} */ (form.querySelector('input[name="amount"]'));
+    const submit = () => form.dispatchEvent(new Event('submit', {cancelable: true}));
+    const type = (value) => {
+        amount.value = value;
+        amount.dispatchEvent(new Event('input'));
+    };
+    type('12,50');
+    submit();
+    assert.equal(submitButton.disabled, true, 'the button is off while saving');
+    await settle();
+    assert.match(form.querySelector('.error')?.textContent ?? '', /commas/i);
+    assert.equal(submitButton.disabled, false, 'and on again after a failure');
+    type('12.50');
+    submit();
+    submit();
+    await settle();
+    assert.equal(app.ledger().count, 1);
+    assert.equal(dialog().open, false);
+});
+
+test('the setup form ignores a second submit', async () => {
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => memoryRemote()});
+    let calls = 0;
+    const createProject = app.createProject;
+    app.createProject = (input) => {
+        calls++;
+        return createProject(input);
+    };
+    await start(app);
+    const form = /** @type {HTMLFormElement} */ (document.querySelector('form'));
+    /** @type {HTMLInputElement} */ (form.querySelector('input[name="name"]')).value = 'Home';
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.equal(calls, 1);
+    assert.equal(app.boot().needsSetup, false);
+});
+
+test('the screen for a second tab', async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const {renderOpenElsewhere} = await import('./setup.js');
+    renderOpenElsewhere(document.getElementById('app'));
+    assertClean('second tab');
+    assert.match(document.body.textContent ?? '', /Fingeist is open in another tab/);
+});
+
+test('an app left open uses the time now, and redraws when the day has changed', async () => {
+    let now = clock.now();
+    const moving = {...clock, now: () => now};
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock: moving, makeRemote: () => memoryRemote()});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await start(app);
+    now = {ms: Date.UTC(2026, 10, 20, 16, 15), date: '2026-11-20', clock: '21:45', offset: '+05:30'};
+    await click('Entry');
+    const value = (name) => /** @type {HTMLInputElement} */ (dialog().querySelector(`input[name="${name}"]`)).value;
+    assert.deepEqual([value('date'), value('clock')], ['2026-11-20', '21:45']);
+    assert.match(dialog().querySelector('summary')?.textContent ?? '', /^Today/);
+    await closeDialog();
+
+    await app.saveEntry({type: 'expense', amount: '321', account: 'new:Cash', category: '', date: '2026-11-20', clock: ''});
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    assert.match(document.querySelector('.summary')?.textContent ?? '', /₹321\.00/, '"This month" reaches today');
+    assertClean('a new day');
+});

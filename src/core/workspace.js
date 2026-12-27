@@ -1,7 +1,8 @@
 // The state the app's parts share: this device's settings, its book, and helpers to write changes.
 
 import {openBook} from './book.js';
-import {buildBook} from './records.js';
+import {ZERO_CLOCK} from './clock.js';
+import {buildBook, resolver} from './records.js';
 import {dueEntries} from './recurring.js';
 import {liveRecord} from './state.js';
 import {ulid} from './ulid.js';
@@ -69,6 +70,12 @@ export async function openWorkspace({store, crypto, clock}) {
             return book.record({kind, id, op: 'delete'}, clock.now().ms);
         },
 
+        /** Writes several changes with one save. */
+        putAll(/** @type {import('./book.js').LocalChange[]} */ changes) {
+            cached = null;
+            return book.recordAll(changes, clock.now().ms);
+        },
+
         /**
          * Writes only the fields that differ from the record as it stands, so other devices' edits to other fields survive.
          * Fields that must agree with each other (TOGETHER) are written as a group when any of them changes.
@@ -99,13 +106,23 @@ export async function openWorkspace({store, crypto, clock}) {
             }
         },
 
-        /** Creates the repeating entries that are due by today and no device has created yet. */
+        /** The account an id stands for now, after any merges. */
+        resolveAccount: (/** @type {string} */ id) => resolver(ws.view().project.accountById, (missing) => missing)(id),
+
+        /** The category an id stands for now, after any merges; '' when it was deleted. */
+        resolveCategory: (/** @type {string} */ id) => resolver(ws.view().project.categoryById, () => '')(id),
+
+        /**
+         * Creates the repeating entries that are due by today and no device has created yet. Their stamp is the lowest,
+         * so an edit or delete by a person wins even when another device generates the entry later.
+         */
         async applyDue() {
             if (!local.meta) {
                 return;
             }
             for (const entry of dueEntries(book.winners, ws.view().recurring, ws.today())) {
-                await ws.put(entry.kind, entry.id, entry.fields);
+                cached = null;
+                await book.record({...entry, op: 'put'}, clock.now().ms, ZERO_CLOCK);
             }
         },
     };

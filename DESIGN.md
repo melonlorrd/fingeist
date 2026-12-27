@@ -8,7 +8,7 @@ How Fingeist works and how it looks. For using the app, see [USAGE.md](USAGE.md)
 flowchart TD
     ui["src/ui<br/>screens, charts, styles"] -->|calls| core["src/core<br/>money, time, merge, sync, encryption, reports"]
     main["src/main.js"] -->|hands in store, clock, crypto, fetch| core
-    platform["src/platform<br/>IndexedDB, clock, update checks"] --> main
+    platform["src/platform<br/>IndexedDB, clock, tab lock, update checks"] --> main
     core -->|GitHub REST API| repo[("Private repository<br/>encrypted files")]
     sw["public/sw.js<br/>offline cache"] -.-> ui
 ```
@@ -25,6 +25,8 @@ flowchart TD
 
 Each device keeps its own copy in IndexedDB: the merged state, an outbox of changes not yet sent, and what it has pulled. Every change is applied locally and queued before any network call, so being offline never blocks anything.
 
+Only one tab runs the app at a time: it holds a Web Lock until it closes, and other tabs wait. Two tabs would overwrite each other's copy.
+
 ### Repository layout
 
 ```
@@ -32,7 +34,7 @@ vault.json                       passphrase-wrapped data key and encrypted proje
 devices/<deviceId>/00000001.bin  encrypted change log, one file per sync
 ```
 
-- **A device writes only under its own folder** and never changes a file, so devices never overwrite each other. `vault.json` is rewritten only when the passphrase changes.
+- **A device writes only under its own folder** and never changes a file, so devices never overwrite each other. `vault.json` is created only where none exists, and rewritten only when the passphrase changes.
 - **Log files** are a version byte, a 12-byte nonce and AES-256-GCM ciphertext of JSON Lines, with the file's path as additional data, so a file can't be swapped for another.
 - **The data key** is wrapped with PBKDF2-SHA256 (600,000 iterations) from the passphrase. It never leaves WebCrypto unwrapped, and the passphrase is never stored.
 - **Meta** holds the project name, currency and decimal places, fixed at creation.
@@ -64,7 +66,7 @@ Each line of a log file is one change:
 - **Times** are RFC 3339 with offset, or a bare date when the time is unknown.
 - **References** are ids, never names. `mergedInto` redirects a category or account; a deleted category leaves its entries Uncategorized.
 - **Items** (`splits`) are the lines of a bill: `[{category, person, amount, intent, note}]`, adding up to the amount. One unnamed item for yourself is stored as a plain entry without `splits`. A part's `intent` is optional (it falls back to the entry's); your own parts may be negative, for a discount; a share with a person is always positive; refunds can't be shared.
-- **Repeats** create each due entry with the id `<repeat id>.<date>`, so two devices creating it offline write the same record, and a deleted one stays deleted.
+- **Repeats** create each due entry with the id `<repeat id>.<date>`, so two devices creating it offline write the same record, and a deleted one stays deleted. Generated entries carry the lowest clock (`0000000000000-0000`), so a person's edit or delete always wins over another device generating the entry later. The first entry, saved from the form, has a normal clock. Resuming a paused repeat writes deletes for the dates it missed, so no device creates them.
 
 ## Sync
 
@@ -81,6 +83,8 @@ sequenceDiagram
     D->>D: seal the outbox into the next log file
     D->>R: upload it (an existing file means an earlier upload got through)
 ```
+
+Syncs never overlap: a call during a sync shares it, and connecting or replacing the token waits for it, then syncs again. A change saved while the outbox is being sealed goes into the next file.
 
 ### Merge
 
@@ -104,6 +108,7 @@ flowchart TD
 ```
 
 - Changes from older apps have no `base`; for them, the test is whether ours had been uploaded before they were made.
+- Replacing a generated repeat entry nobody has edited is never a conflict.
 - Saving or deleting an entry clears its notes.
 
 ### Clocks
@@ -116,6 +121,7 @@ flowchart TD
 
 - **Money** is a `BigInt` of minor units, made only by `core/money.js`. It is never a float. The UI gets text, plus a `size` used only for drawing.
 - **Transfers** only move balances; they are never income, spending or intent.
+- **Budgets** of merged categories add up. Changing or clearing the total replaces them all with the target's own budget.
 - **Refunds** lower spending in their category and are never income.
 - **A share with a person** is what they owe you, not your spending. Only your own accounts count in your balance.
 - **Dates and hours** come from the stored string, never from `Date`. An entry without a time counts in every date view but not in hour charts.

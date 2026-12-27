@@ -199,7 +199,7 @@ export function parseMonthStart(value) {
 }
 
 /** Follows mergedInto to a live record; a dead end gives fallback(id). */
-function resolver(records, fallback) {
+export function resolver(records, fallback) {
     return (id) => {
         let current = id;
         for (let step = 0; step < MAX_REDIRECTS && records.has(current); step++) {
@@ -288,9 +288,15 @@ export function buildBook(winners, meta) {
         return {...t, account, category: resolveCategory(t.category), lines: txnLines(t, resolveCategory, resolveAccount)};
     });
     const transfers = collect('transfer', parseTransfer).map((x) => ({...x, from: resolveAccount(x.from), to: resolveAccount(x.to)}));
-    const budgets = collect('budget', parseBudget)
-        .map((b) => ({...b, category: resolveCategory(b.category)}))
-        .filter((b) => b.category !== '');
+    // Merged categories share one budget: the sum of theirs.
+    /** @type {Map<string, bigint>} */
+    const budgetByCategory = new Map();
+    for (const b of collect('budget', parseBudget)) {
+        const category = resolveCategory(b.category);
+        if (category !== '') {
+            budgetByCategory.set(category, (budgetByCategory.get(category) ?? 0n) + b.amount);
+        }
+    }
 
     const project = {
         name: setting('name', (v) => requiredText(v, 'project name'), meta.name),
@@ -307,7 +313,7 @@ export function buildBook(winners, meta) {
         project,
         txns,
         transfers,
-        budgets,
+        budgets: [...budgetByCategory].map(([category, amount]) => ({category, amount})),
         recurring: collect('recurring', parseRecurring),
         devices: Object.fromEntries(live(winners, 'device').map((r) => [r.id, typeof r.data.name === 'string' ? r.data.name : ''])),
         problems,

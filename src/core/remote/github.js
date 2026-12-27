@@ -70,7 +70,21 @@ export function githubRemote({fetch, repo, token, api = GITHUB_API}) {
         });
     }
 
+    /** Creates a file that must not exist yet. Throws ExistsError when it does. */
+    async function create(path, bytes) {
+        const response = await put(path, bytes, `Add ${path}`);
+        if (response.ok) {
+            return;
+        }
+        if (response.status === 422 && (await fileSha(path))) {
+            throw new ExistsError(`${path} already exists`);
+        }
+        throw new RemoteError(`GitHub answered ${response.status} when adding ${path}; sync will try again.`);
+    }
+
     return {
+        create,
+
         /** Checks that the repo exists and the token can see it. */
         async check() {
             await defaultBranch();
@@ -95,24 +109,14 @@ export function githubRemote({fetch, repo, token, api = GITHUB_API}) {
             return new Uint8Array(await response.arrayBuffer());
         },
 
-        /** Creates a file that must not exist yet. Throws ExistsError when it does. */
-        async create(path, bytes) {
-            const response = await put(path, bytes, `Add ${path}`);
-            if (response.ok) {
-                return;
-            }
-            if (response.status === 422 && (await fileSha(path))) {
-                throw new ExistsError(`${path} already exists`);
-            }
-            throw new RemoteError(`GitHub answered ${response.status} when adding ${path}; sync will try again.`);
-        },
-
         async readVault() {
             const response = await request('GET', '/contents/vault.json', {accept: 'application/vnd.github.raw+json', allow: [404]});
             return response.status === 404 ? null : fromUtf8(new Uint8Array(await response.arrayBuffer()));
         },
 
-        async writeVault(text) {
+        createVault: (text) => create('vault.json', utf8(text)),
+
+        async replaceVault(text) {
             const response = await put('vault.json', utf8(text), 'Update vault.json', await fileSha('vault.json'));
             if (!response.ok) {
                 throw new RemoteError(`GitHub answered ${response.status} when writing vault.json`);

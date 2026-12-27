@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {logPath, openBook} from './book.js';
+import {ZERO_CLOCK} from './clock.js';
 import {AuthError, RemoteError} from './remote/errors.js';
 import {live, liveRecord} from './state.js';
 import {memoryRemote, memoryStore} from './testing.js';
@@ -94,6 +95,47 @@ test('offline: changes wait in the outbox and the sealed file is kept until it u
     assert.equal(await reopened.push(remote), 2);
     assert.deepEqual([...remote.files.keys()], [logPath(A, 1), logPath(A, 2)]);
     assert.equal(reopened.pending, 0);
+});
+
+test('a change saved while the outbox is being encrypted goes out with the next file', async () => {
+    const {key, remote} = await setup();
+    const book = await openBook(memoryStore(), A);
+    await book.record(row('t1', '-1.00'), T0);
+    const slow = {
+        getRandomValues: (bytes) => crypto.getRandomValues(bytes),
+        subtle: {
+            async encrypt(...args) {
+                await book.record(row('t2', '-2.00'), T0 + 1);
+                return crypto.subtle.encrypt(.../** @type {Parameters<SubtleCrypto['encrypt']>} */ (args));
+            },
+        },
+    };
+    await book.seal(slow, key);
+    assert.equal(book.pending, 2);
+    await book.push(remote);
+    assert.equal(book.pending, 1);
+    await sync(book, remote, key);
+    const other = await openBook(memoryStore(), B);
+    await other.pull(remote, crypto, key);
+    assert.deepEqual(
+        live(other.winners, 'txn').map((r) => r.id),
+        ['t1', 't2'],
+    );
+});
+
+test('a change recorded with a low clock leaves the device clock and upload tracking alone', async () => {
+    const {key, remote} = await setup();
+    const book = await openBook(memoryStore(), A);
+    await book.record(row('t1', '-1.00'), T0);
+    await book.record(row('g1', '-5.00'), T0 + 1, ZERO_CLOCK);
+    await sync(book, remote, key);
+    const next = await book.record(row('t2', '-2.00'), T0);
+    assert.equal(next.clock, '1763112600000-0001', 'the clock carries on from t1');
+    // An older app's later change to t1 was made after t1 was uploaded, so it is no conflict.
+    const late = {kind: 'txn', id: 't1', op: 'put', clock: '1763112700000-0000', device: B, fields: {amount: '-9.00'}};
+    await remote.create(logPath(B, 1), await seal(crypto, key, logPath(B, 1), `${JSON.stringify(late)}\n`));
+    await book.pull(remote, crypto, key);
+    assert.deepEqual(book.conflicts, []);
 });
 
 test('"already exists" on our own path counts as uploaded', async () => {
@@ -282,6 +324,10 @@ test('a device whose clock is more than a day ahead is noted until its changes l
     await sync(phone, remote, key);
     await mac.pull(remote, crypto, key, T0);
     assert.deepEqual(mac.clockAhead, {[B]: 3 * day});
+    await phone.record(row('g1', '-1.00'), T0 + 3 * day, ZERO_CLOCK);
+    await sync(phone, remote, key);
+    await mac.pull(remote, crypto, key, T0);
+    assert.deepEqual(mac.clockAhead, {[B]: 3 * day}, 'generated entries say nothing about the clock');
     // The phone's clock is fixed: its next change carries on from its own last stamp instead of reading a new time.
     await phone.record(row('t2', '-1.00'), T0 + 60000);
     await sync(phone, remote, key);

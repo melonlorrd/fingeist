@@ -775,3 +775,247 @@ test('a device whose clock is days ahead is named, so its date settings can be f
     ]);
     assert.deepEqual(phone.boot().clockWarnings, [], "the mac only carried on from the phone's clock");
 });
+
+test('an edit or delete of a generated repeat entry survives another device generating it later', async (t) => {
+    const DAY = 86400000;
+    const cases = [
+        ['an edit', (app, id) => app.saveEntry({...app.getEntry(id), amount: '650'}), ['−₹650.00']],
+        ['a delete', (app, id) => app.deleteEntry(id), []],
+    ];
+    for (const [name, act, want] of cases) {
+        await t.test(name, async () => {
+            const remote = memoryRemote();
+            const mac = await newApp(remote);
+            await mac.app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+            await mac.app.connect(SYNC);
+            await mac.app.saveEntry({...expense, merchant: 'Gym', amount: '500', date: '2026-11-20', clock: '', repeat: {every: 'month'}});
+            await mac.app.sync();
+            const phone = await newApp(remote);
+            await phone.app.join({...SYNC, deviceName: 'iphone'});
+
+            mac.clock.advance(35 * DAY);
+            const onMac = (await newApp(remote, mac.store, mac.clock)).app;
+            const december = (app) =>
+                app
+                    .ledger()
+                    .days.filter((d) => d.date === '2026-12-20')
+                    .flatMap((d) => d.rows);
+            await act(onMac, december(onMac)[0].id);
+            await onMac.sync();
+
+            // The phone opens a day later and generates the same entry before its first sync.
+            phone.clock.advance(36 * DAY);
+            const onPhone = (await newApp(remote, phone.store, phone.clock)).app;
+            assert.equal(december(onPhone).length, 1);
+            await onPhone.sync();
+            await onMac.sync();
+            for (const app of [onMac, onPhone]) {
+                assert.deepEqual(
+                    december(app).map((r) => r.amount.text),
+                    want,
+                );
+                assert.deepEqual(app.boot().conflicts, []);
+            }
+        });
+    }
+});
+
+test('saving an entry of a merged account, person or category keeps it there, and undoing the merge restores it', async (t) => {
+    async function merged(input) {
+        const {app} = await withProject();
+        for (const name of ['Alpha', 'Old bank', 'Zeta']) {
+            await app.createAccount({name});
+        }
+        for (const name of ['Asha', 'Old friend']) {
+            await app.createAccount({name, kind: 'person'});
+        }
+        for (const name of ['Apples', 'Old food', 'Food']) {
+            await app.createCategory(name, '');
+        }
+        const all = ids(app);
+        await app.saveEntry(input(all));
+        const id = app.ledger().days[0].rows[0].id;
+        const before = app.getEntry(id);
+        await app.mergeAccount(all['Old bank'], all.Zeta);
+        await app.mergeAccount(all['Old friend'], all.Asha);
+        await app.mergeCategory(all['Old food'], all.Food);
+        const unmerge = async () => {
+            await app.unmergeAccount(all['Old bank']);
+            await app.unmergeAccount(all['Old friend']);
+            await app.unmergeCategory(all['Old food']);
+        };
+        return {app, all, id, before, unmerge};
+    }
+    const cases = {
+        transaction: (all) => ({...expense, account: all['Old bank'], category: all['Old food']}),
+        transfer: (all) => ({
+            type: 'transfer',
+            amount: '5',
+            from: all['Old bank'],
+            to: all.Alpha,
+            note: '',
+            date: '2026-11-15',
+            clock: '',
+        }),
+        'transfer between the two merged accounts': (all) => ({
+            type: 'transfer',
+            amount: '5',
+            from: all['Old bank'],
+            to: all.Zeta,
+            note: '',
+            date: '2026-11-15',
+            clock: '',
+        }),
+        'shared entry': (all) => ({
+            ...expense,
+            account: all['Old bank'],
+            category: '',
+            splits: [
+                {category: all.Food, amount: '10', note: 'rice'},
+                {category: all['Old food'], amount: '20', note: 'dal'},
+                {person: all['Old friend'], amount: '30'},
+            ],
+        }),
+    };
+    for (const [name, input] of Object.entries(cases)) {
+        await t.test(name, async () => {
+            const {app, all, id, before, unmerge} = await merged(input);
+            const shown = app.getEntry(id);
+            assert.equal(shown.account ?? shown.from, all.Zeta, 'the form shows the account it was merged into');
+            const pending = app.syncStatus().pending;
+            await app.saveEntry(shown);
+            assert.equal(app.syncStatus().pending, pending, 'saving without changes writes nothing');
+            await app.saveEntry({...app.getEntry(id), note: 'checked'});
+            assert.deepEqual(app.getEntry(id), {...shown, note: 'checked'});
+            await unmerge();
+            assert.deepEqual(app.getEntry(id), {...before, note: 'checked'});
+        });
+    }
+
+    await t.test('removing an item keeps the others where they were', async () => {
+        const {app, all, id, unmerge} = await merged(cases['shared entry']);
+        const shown = app.getEntry(id);
+        await app.saveEntry({...shown, splits: shown.splits.slice(1)});
+        await unmerge();
+        assert.deepEqual(
+            app.getEntry(id).splits.map((s) => s.category || s.person),
+            [all['Old food'], all['Old friend']],
+        );
+    });
+
+    await t.test('picking another account moves it, and a transfer onto the same account is refused', async () => {
+        const {app, all, id} = await merged(cases.transfer);
+        await assert.rejects(app.saveEntry({...app.getEntry(id), to: all.Zeta}), /two different accounts/);
+        await app.saveEntry({...app.getEntry(id), from: all.Asha});
+        assert.equal(app.getEntry(id).from, all.Asha);
+    });
+
+    await t.test('the last account used follows the merge', async () => {
+        const {app, all} = await merged(cases.transaction);
+        assert.equal(app.boot().lastAccount, all.Zeta);
+    });
+});
+
+test('connecting twice at once leaves one vault that another device can open', async () => {
+    const {app, remote} = await withProject();
+    await app.saveEntry(expense);
+    const results = await Promise.allSettled([app.connect(SYNC), app.connect(SYNC)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    await app.sync();
+    const phone = (await newApp(remote)).app;
+    await phone.join(SYNC);
+    assert.deepEqual([phone.ledger().count, phone.boot().problems], [1, []]);
+    await assert.rejects(app.connect(SYNC), /already set up/);
+});
+
+test('replacing the token during a sync waits for it, then syncs with the new token', async () => {
+    const remote = memoryRemote();
+    const runs = [];
+    let active = 0;
+    let overlapped = false;
+    /** @type {(() => void) | null} */
+    let release = null;
+    let hold = false;
+    const makeRemote = ({token}) => ({
+        ...remote,
+        async head() {
+            runs.push(token);
+            overlapped ||= active > 0;
+            active++;
+            if (hold) {
+                hold = false;
+                await new Promise((resolve) => {
+                    release = () => resolve(undefined);
+                });
+            }
+            active--;
+            return remote.head();
+        },
+    });
+    const app = await createApp({store: memoryStore(), crypto, clock: fakeClock(), makeRemote});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await app.connect(SYNC);
+    runs.length = 0;
+    hold = true;
+    const first = app.sync();
+    const update = app.updateToken('new');
+    await new Promise((resolve) => setImmediate(resolve));
+    release?.();
+    await Promise.all([first, update]);
+    assert.deepEqual([runs, overlapped], [['t', 'new'], false]);
+});
+
+test('budgets of merged categories add up to one, and changing or clearing it leaves nothing behind', async () => {
+    const {app} = await withProject();
+    await app.saveEntry(expense);
+    await app.saveEntry({...expense, category: 'new:Snacks'});
+    const {Food, Snacks} = ids(app);
+    await app.setBudget(Food, '1000');
+    await app.setBudget(Snacks, '500');
+    await app.mergeCategory(Snacks, Food);
+    const budgets = () => {
+        const {rows, total} = app.boot().budgets;
+        return [rows.map((r) => [r.name, r.budget.text, r.spent.text]), total.budget.text, total.spent.text];
+    };
+    const combined = [[['Food', '₹1,500.00', '₹241.00']], '₹1,500.00', '₹241.00'];
+    assert.deepEqual(budgets(), combined);
+    assert.equal(app.boot().categories[0].budget, '1500.00');
+
+    await app.setBudget(Food, '1500.00');
+    assert.deepEqual(budgets(), combined, 'saving the category unchanged keeps the total');
+    await app.unmergeCategory(Snacks);
+    assert.deepEqual(
+        app.boot().categories.map((c) => [c.name, c.budget]),
+        [
+            ['Food', '1000.00'],
+            ['Snacks', '500.00'],
+        ],
+        'undoing the merge restores both',
+    );
+
+    await app.mergeCategory(Snacks, Food);
+    await app.setBudget(Food, '800');
+    assert.equal(app.boot().categories[0].budget, '800.00');
+    await app.setBudget(Food, '');
+    assert.deepEqual(app.boot().budgets.rows, []);
+});
+
+test('resuming a paused repeat skips the dates it missed, on every device', async () => {
+    const {mac, phone, macClock, phoneClock, syncAll} = await twoDevices();
+    const DAY = 86400000;
+    await mac.saveEntry({...expense, merchant: 'Gym', date: '2026-11-14', clock: '', repeat: {every: 'day'}});
+    await mac.setRepeatPaused(mac.boot().recurring[0].id, true);
+    await syncAll();
+    macClock.advance(5 * DAY);
+    phoneClock.advance(5 * DAY);
+    await mac.setRepeatPaused(mac.boot().recurring[0].id, false);
+    await syncAll();
+    const dates = (app) => app.ledger({search: 'gym'}).days.map((d) => d.date);
+    for (const app of [mac, phone]) {
+        assert.deepEqual(dates(app), ['2026-11-20', '2026-11-15', '2026-11-14'], 'only the one due today is added');
+        assert.deepEqual([app.boot().conflicts, app.boot().problems], [[], []]);
+    }
+    macClock.advance(DAY);
+    await mac.sync();
+    assert.equal(dates(mac)[0], '2026-11-21', 'and it carries on from there');
+});

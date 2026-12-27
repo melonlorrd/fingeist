@@ -1,4 +1,4 @@
-import {el, field} from './dom.js';
+import {el, field, onSubmitOnce} from './dom.js';
 import {syncFields, syncInput} from './sync.js';
 
 function setupForm(title, intro, fields, submitLabel, onSubmit) {
@@ -12,16 +12,31 @@ function setupForm(title, intro, fields, submitLabel, onSubmit) {
         message,
         el('div', {className: 'form-actions'}, el('button', {type: 'submit', className: 'primary'}, submitLabel)),
     );
-    form.addEventListener('submit', async (event) => {
-        event.preventDefault();
+    onSubmitOnce(form, async (data) => {
         message.hidden = true;
-        const error = await onSubmit(new FormData(form));
+        const error = await onSubmit(data);
         if (error) {
             message.textContent = error;
             message.hidden = false;
         }
     });
     return form;
+}
+
+/** Shown in a second tab until the first one closes. */
+export function renderOpenElsewhere(root) {
+    root.replaceChildren(
+        el(
+            'main',
+            {className: 'page'},
+            el(
+                'section',
+                {className: 'card'},
+                el('h1', {}, 'Fingeist is open in another tab'),
+                el('p', {className: 'muted'}, 'Close it there to continue here.'),
+            ),
+        ),
+    );
 }
 
 export function renderSetup(container, ctx) {

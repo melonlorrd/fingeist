@@ -32,8 +32,17 @@ export function memoryRemote() {
             throw err;
         }
     };
+    async function create(path, bytes) {
+        maybeFail();
+        if (files.has(path)) {
+            throw new ExistsError(`${path} already exists`);
+        }
+        files.set(path, bytes.slice());
+        commits++;
+    }
     return {
         files,
+        create,
         failNext(err) {
             failure = err;
         },
@@ -52,19 +61,12 @@ export function memoryRemote() {
             maybeFail();
             return files.get(entry.blobId).slice();
         },
-        async create(path, bytes) {
-            maybeFail();
-            if (files.has(path)) {
-                throw new ExistsError(`${path} already exists`);
-            }
-            files.set(path, bytes.slice());
-            commits++;
-        },
         async readVault() {
             maybeFail();
             return files.has('vault.json') ? new TextDecoder().decode(files.get('vault.json')) : null;
         },
-        async writeVault(text) {
+        createVault: (text) => create('vault.json', new TextEncoder().encode(text)),
+        async replaceVault(text) {
             maybeFail();
             files.set('vault.json', new TextEncoder().encode(text));
             commits++;

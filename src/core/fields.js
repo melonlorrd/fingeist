@@ -20,21 +20,31 @@ function splitTags(value) {
         .filter(Boolean);
 }
 
+// Whole numbers grouped as 1,234,567 or 12,34,567.
+const GROUPED = /^[+-]?(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})*,\d{3})(\.\d*)?$/;
+
+function parseTerm(term, decimals) {
+    if (term.includes(',') && !GROUPED.test(term)) {
+        throw new Error('Use commas only to group thousands, like 1,200 or 1,00,000, and a point for decimals, like 12.50');
+    }
+    return parseMoney(term.replaceAll(',', ''), decimals);
+}
+
 /**
- * Reads an amount typed in a form: grouping commas, spaces and a currency symbol are ignored, and
+ * Reads an amount typed in a form: spaces, grouping commas and a currency symbol are ignored, and
  * "120+45.5" and "720-40" add up. Returns minor units; throws a message for the form.
  */
 export function parseAmountInput(input, decimals) {
     const cleaned = String(input ?? '')
-        .replace(/[\s,]/g, '')
-        .replace(/^[^\d+.-]+/, '');
+        .replace(/\s/g, '')
+        .replace(/^[^\d+.,-]+/, '');
     if (cleaned === '') {
         throw new Error('Enter an amount');
     }
     if (!/^[+-]?[^+-]+([+-][^+-]+)*$/.test(cleaned)) {
         throw new Error(`invalid amount "${input}"`);
     }
-    return (cleaned.match(/[+-]?[^+-]+/g) ?? []).reduce((sum, term) => sum + parseMoney(term, decimals), 0n);
+    return (cleaned.match(/[+-]?[^+-]+/g) ?? []).reduce((sum, term) => sum + parseTerm(term, decimals), 0n);
 }
 
 /** Fields for a transaction from checked form input. amount is signed minor units; a negative split part is a discount. */

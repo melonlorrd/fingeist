@@ -203,7 +203,7 @@ export function viewsApi(ws) {
                 categories: b.project.categories.map((c) => ({...c, budget: budgets.get(c.id) ?? ''})),
                 merged: mergedView(b),
                 accounts: accountsView(b),
-                lastAccount: local.lastAccount ?? '',
+                lastAccount: ws.resolveAccount(local.lastAccount ?? ''),
                 settings: {
                     name: b.project.name,
                     currency: local.meta.currency,
@@ -212,7 +212,6 @@ export function viewsApi(ws) {
                 },
                 budgets: budgetStatus(b, ws.today()),
                 recurring: repeatsView(b),
-                now: ws.clock.now(),
                 today: ws.today(),
                 problems: [
                     ...b.problems.map((p) => ({
@@ -235,6 +234,9 @@ export function viewsApi(ws) {
                 }),
             };
         },
+
+        /** The device's date and time now; boot data only knows when it was read. */
+        now: () => ws.clock.now(),
 
         presetRange: (name) => presetRange(name, ws.today(), ws.view().project.monthStart),
 

@@ -371,17 +371,17 @@ export function startShell(app) {
     }
 
     const dialogOpen = () => dialogElement().open;
-    const canUseShortcuts = () => boot && !boot.needsSetup && !dialogOpen();
+    const ready = () => boot && !boot.needsSetup && !dialogOpen();
     const isTextEntry = (node) =>
         node instanceof HTMLElement && (node.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName));
 
     window.addEventListener('keydown', async (event) => {
         const isN = event.key.toLowerCase() === 'n' && !event.altKey;
         // Some browsers keep Cmd/Ctrl+N for a new window, so N alone works too.
-        if (isN && (event.metaKey || event.ctrlKey || !isTextEntry(event.target)) && canUseShortcuts()) {
+        if (isN && (event.metaKey || event.ctrlKey || !isTextEntry(event.target)) && ready()) {
             event.preventDefault();
             openEntryForm(ctx, null);
-        } else if (event.key === '/' && !isTextEntry(event.target) && canUseShortcuts()) {
+        } else if (event.key === '/' && !isTextEntry(event.target) && ready()) {
             event.preventDefault();
             await showTab('ledger');
             /** @type {HTMLInputElement | null} */ (document.querySelector('input[type=search]'))?.focus();
@@ -394,17 +394,19 @@ export function startShell(app) {
             renderView();
         }
     });
+    // An app left open past midnight redraws for the new day, with or without sync.
+    async function catchUp() {
+        if (document.visibilityState !== 'visible') {
+            return;
+        }
+        if (ready() && boot.today !== app.now().date) {
+            await refresh();
+        }
+        await syncNow();
+    }
     window.addEventListener('online', syncNow);
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            syncNow();
-        }
-    });
-    setInterval(() => {
-        if (document.visibilityState === 'visible') {
-            syncNow();
-        }
-    }, SYNC_EVERY_MS);
+    document.addEventListener('visibilitychange', catchUp);
+    setInterval(catchUp, SYNC_EVERY_MS);
 
     // Screens redraw their pills freely, so one observer keeps every sliding highlight in place.
     let placing = false;

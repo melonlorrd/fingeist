@@ -45,18 +45,51 @@ export function entriesApi(ws) {
         return total;
     }
 
-    /** @returns {Promise<{kind: 'txn' | 'transfer', fields: Record<string, any>}>} */
-    async function entryFields(input) {
+    // The form shows merged accounts and categories as what they were merged into. One left as shown keeps the id it is
+    // stored with, so undoing the merge still restores the entry.
+    const keepAccount = (id, stored) => (stored && id === ws.resolveAccount(stored) ? stored : id);
+    const keepCategory = (id, stored) => (stored && id === ws.resolveCategory(stored) ? stored : id);
+
+    // Items can be added and removed in the form, so each is matched to a stored one by where it points and its name.
+    function keepParts(splits, stored) {
+        const unused = stored.splits?.length > 0 ? [...stored.splits] : [{category: stored.category, person: '', note: ''}];
+        return splits.map((part) => {
+            const same = (old) =>
+                part.person
+                    ? old.person && part.person === ws.resolveAccount(old.person)
+                    : !old.person && part.category === ws.resolveCategory(old.category);
+            const match = unused.find((old) => same(old) && (old.note ?? '') === part.note.trim()) ?? unused.find(same);
+            if (!match) {
+                return part;
+            }
+            unused.splice(unused.indexOf(match), 1);
+            return {...part, category: keepCategory(part.category, match.category), person: keepAccount(part.person, match.person)};
+        });
+    }
+
+    /**
+     * Fields from the form; stored is the entry being edited, if any.
+     * @param {any} input
+     * @param {{kind: 'txn' | 'transfer', fields: Record<string, any>} | null} stored
+     * @returns {Promise<{kind: 'txn' | 'transfer', fields: Record<string, any>}>}
+     */
+    async function entryFields(input, stored) {
         const time = timeOf(input);
+        const kind = input.type === 'transfer' ? 'transfer' : 'txn';
+        const old = stored?.kind === kind ? stored.fields : {};
         if (input.type === 'transfer') {
             const amount = positiveAmount(input.amount);
             const from = await accountRef(ws, input.from);
             const to = await accountRef(ws, input.to);
-            return {kind: 'transfer', fields: transferFields({time, amount, from, to, note: input.note}, ws.decimals())};
+            const kept = {from: keepAccount(from, old.from), to: keepAccount(to, old.to)};
+            // Both sides may already be one account after a merge, but an edit can't make them so.
+            const untouched = from === ws.resolveAccount(old.from) && to === ws.resolveAccount(old.to);
+            const sides = from !== to || untouched ? kept : {from, to};
+            return {kind, fields: transferFields({time, amount, ...sides, note: input.note}, ws.decimals())};
         }
-        const splits = [];
+        const typed = [];
         for (const part of input.splits ?? []) {
-            splits.push({
+            typed.push({
                 category: part.person ? '' : await categoryRef(ws, part.category),
                 person: part.person ? await accountRef(ws, part.person, 'person') : '',
                 amount: partAmount(part),
@@ -64,6 +97,7 @@ export function entriesApi(ws) {
                 note: part.note ?? '',
             });
         }
+        const splits = stored ? keepParts(typed, old) : typed;
         const amount = splits.length > 0 ? billTotal(splits) : positiveAmount(input.amount);
         // One unnamed item for yourself is an ordinary entry, so most entries keep the simplest record.
         const plain = splits.length === 1 && !splits[0].person && !splits[0].note.trim();
@@ -73,8 +107,12 @@ export function entriesApi(ws) {
                 splits: plain ? [] : splits,
                 amount: input.type === 'expense' ? -amount : amount,
                 refund: input.type === 'refund',
-                account: await accountRef(ws, input.account),
-                category: plain ? splits[0].category : splits.length > 0 ? '' : await categoryRef(ws, input.category),
+                account: keepAccount(await accountRef(ws, input.account), old.account),
+                category: plain
+                    ? splits[0].category
+                    : splits.length > 0
+                      ? ''
+                      : keepCategory(await categoryRef(ws, input.category), old.category),
                 merchant: input.merchant,
                 note: input.note,
                 tags: input.tags,
@@ -82,7 +120,7 @@ export function entriesApi(ws) {
             },
             ws.decimals(),
         );
-        return {kind: 'txn', fields};
+        return {kind, fields};
     }
 
     /** @returns {{kind: 'txn' | 'transfer', fields: Record<string, any>}} */
@@ -109,19 +147,19 @@ export function entriesApi(ws) {
                 note: f.note ?? '',
             };
             if (kind === 'transfer') {
-                return {...dated, type: 'transfer', from: f.from, to: f.to};
+                return {...dated, type: 'transfer', from: ws.resolveAccount(f.from), to: ws.resolveAccount(f.to)};
             }
             return {
                 ...dated,
                 type: f.amount.startsWith('-') ? 'expense' : f.refund ? 'refund' : 'income',
-                account: f.account,
-                category: f.category ?? '',
+                account: ws.resolveAccount(f.account),
+                category: ws.resolveCategory(f.category ?? ''),
                 merchant: f.merchant ?? '',
                 tags: (f.tags ?? []).join(';'),
                 intent: f.intent ?? '',
                 splits: (f.splits ?? []).map((s) => ({
-                    category: s.category,
-                    person: s.person,
+                    category: ws.resolveCategory(s.category ?? ''),
+                    person: s.person ? ws.resolveAccount(s.person) : '',
                     amount: s.amount,
                     intent: s.intent ?? '',
                     note: s.note ?? '',
@@ -132,9 +170,9 @@ export function entriesApi(ws) {
         /** Adds or updates an entry from the form; repeat ({every, until}) makes a new entry repeat. Throws a message for the form. */
         async saveEntry(input) {
             ws.requireProject();
-            const {kind, fields} = await entryFields(input);
-            if (input.id) {
-                const existing = findEntry(input.id);
+            const existing = input.id ? findEntry(input.id) : null;
+            const {kind, fields} = await entryFields(input, existing);
+            if (existing) {
                 if (existing.kind === kind) {
                     await ws.putChanged(kind, input.id, fields);
                 } else {

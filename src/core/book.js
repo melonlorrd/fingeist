@@ -24,6 +24,7 @@ export function logPath(deviceId, seq) {
 
 /**
  * @typedef {import('./types.js').Change} Change
+ * @typedef {{kind: import('./types.js').Kind, id: string, op: 'put' | 'delete', fields?: Record<string, unknown>}} LocalChange
  * @typedef {{path: string, line: number, message: string}} FileProblem
  * A change from another device that didn't know about this device's latest edit: it replaced a field ("changed"),
  * deleted the record ("deleted", with its values so it can be restored) or brought back one deleted here ("restored").
@@ -79,7 +80,8 @@ export async function openBook(store, deviceId) {
     // version it replaced; a change from an older app has none, so only its timing can tell: it was made before
     // this device's value was uploaded.
     function unseen(mine, field, theirs) {
-        if (!mine || mine.device !== deviceId) {
+        // A generated entry isn't an edit, so replacing it is never a conflict.
+        if (!mine || mine.device !== deviceId || mine.clock === ZERO_CLOCK) {
             return false;
         }
         if (theirs.base) {
@@ -98,7 +100,7 @@ export async function openBook(store, deviceId) {
     function noteClocks(changes, nowMs) {
         /** @type {Map<string, number>} */
         const ahead = new Map();
-        for (const c of changes) {
+        for (const c of changes.filter((c) => c.clock !== ZERO_CLOCK)) {
             const wall = wallTimeOf(c.clock);
             const by = wall === null ? 0 : wall - nowMs;
             ahead.set(c.device, Math.max(ahead.get(c.device) ?? 0, by));
@@ -141,7 +143,7 @@ export async function openBook(store, deviceId) {
 
     // Old uploads fold into one that counts as sent long ago, so the list stays short.
     function recordUpload(last, at) {
-        data.uploads.push({last, at});
+        data.uploads.push({last: laterClock(data.uploads.at(-1)?.last ?? ZERO_CLOCK, last), at});
         if (data.uploads.length > MAX_UPLOADS) {
             const dropped = data.uploads.splice(0, data.uploads.length - MAX_UPLOADS + 1);
             data.uploads.unshift({last: dropped[dropped.length - 1].last, at: ZERO_CLOCK});
@@ -172,6 +174,33 @@ export async function openBook(store, deviceId) {
         data.seen.push(entry.path);
     }
 
+    /**
+     * Applies a local change to the merged state and the outbox; the caller saves them.
+     * @param {LocalChange} change
+     * @param {string} clock
+     */
+    function apply({kind, id, op, fields}, clock) {
+        data.clock = laterClock(data.clock, clock);
+        // base: the version of each field this change replaces (every field, for a delete), so other devices can
+        // tell an edit made on top of theirs from one made without seeing it.
+        const seen = recordState(data.winners, kind, id)?.stamps ?? {};
+        const replaces = op === 'delete' ? Object.keys(seen) : Object.keys(fields ?? {}).filter((f) => f in seen);
+        const base = Object.fromEntries(replaces.map((f) => [f, seen[f].clock]));
+        /** @type {Change} */
+        const change = {
+            kind,
+            id,
+            op,
+            clock,
+            device: deviceId,
+            ...(op === 'put' ? {fields} : {}),
+            ...(replaces.length > 0 ? {base} : {}),
+        };
+        applyChange(data.winners, change);
+        data.outbox.push(change);
+        return change;
+    }
+
     return {
         get winners() {
             return data.winners;
@@ -192,30 +221,26 @@ export async function openBook(store, deviceId) {
 
         /**
          * Applies a local change at once and queues it for sync. A put carries only the fields it sets.
-         * @param {{kind: import('./types.js').Kind, id: string, op: 'put' | 'delete', fields?: Record<string, unknown>}} change
+         * @param {LocalChange} change
+         * @param {number} nowMs
+         * @param {string} [clock] A stamp to use instead of the next one, such as ZERO_CLOCK for a generated entry.
+         */
+        async record(change, nowMs, clock = nextClock(data.clock, nowMs)) {
+            const made = apply(change, clock);
+            await persist('winners', 'outbox', 'clock');
+            return made;
+        },
+
+        /**
+         * Records several changes with one save, so all of them are kept or none.
+         * @param {LocalChange[]} changes
          * @param {number} nowMs
          */
-        async record({kind, id, op, fields}, nowMs) {
-            data.clock = nextClock(data.clock, nowMs);
-            // base: the version of each field this change replaces (every field, for a delete), so other devices can
-            // tell an edit made on top of theirs from one made without seeing it.
-            const seen = recordState(data.winners, kind, id)?.stamps ?? {};
-            const replaces = op === 'delete' ? Object.keys(seen) : Object.keys(fields ?? {}).filter((f) => f in seen);
-            const base = Object.fromEntries(replaces.map((f) => [f, seen[f].clock]));
-            /** @type {Change} */
-            const change = {
-                kind,
-                id,
-                op,
-                clock: data.clock,
-                device: deviceId,
-                ...(op === 'put' ? {fields} : {}),
-                ...(replaces.length > 0 ? {base} : {}),
-            };
-            applyChange(data.winners, change);
-            data.outbox.push(change);
+        async recordAll(changes, nowMs) {
+            for (const change of changes) {
+                apply(change, nextClock(data.clock, nowMs));
+            }
             await persist('winners', 'outbox', 'clock');
-            return change;
         },
 
         /** Downloads and merges log files from other devices that haven't been seen yet. */
@@ -242,15 +267,17 @@ export async function openBook(store, deviceId) {
                 return;
             }
             const path = logPath(deviceId, data.seq);
-            const text = `${data.outbox.map((c) => JSON.stringify(c)).join('\n')}\n`;
+            // A change saved during the encryption below stays in the outbox for the next file.
+            const batch = [...data.outbox];
+            const text = `${batch.map((c) => JSON.stringify(c)).join('\n')}\n`;
             data.sealed.push({
                 path,
                 bytes: await seal(crypto, key, path, text),
-                count: data.outbox.length,
-                last: data.outbox.at(-1)?.clock,
+                count: batch.length,
+                last: batch.map((c) => c.clock).reduce(laterClock),
             });
             data.seq++;
-            data.outbox = [];
+            data.outbox = data.outbox.slice(batch.length);
             await persist('sealed', 'seq', 'outbox');
         },
 

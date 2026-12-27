@@ -4,6 +4,7 @@
 import {known} from './state.js';
 import {addDays, addMonths, monthOf} from './time.js';
 
+// A start date typed decades too early must not flood the ledger.
 const MAX_OCCURRENCES = 2000;
 
 function daysIn(month) {
@@ -23,18 +24,14 @@ function nth(start, every, n) {
     return `${month}-${String(day).padStart(2, '0')}`;
 }
 
-/** The dates of a repeat from its start up to today (and its end date, if any). */
+/** The dates of a repeat from its start up to today (and its end date, if any); only the latest when there are very many. */
 export function occurrences(repeat, today) {
     const last = repeat.until && repeat.until < today ? repeat.until : today;
     const dates = [];
-    for (let n = 0; n < MAX_OCCURRENCES; n++) {
-        const date = nth(repeat.start, repeat.every, n);
-        if (date > last) {
-            break;
-        }
+    for (let n = 0, date = repeat.start; date <= last; date = nth(repeat.start, repeat.every, ++n)) {
         dates.push(date);
     }
-    return dates;
+    return dates.slice(-MAX_OCCURRENCES);
 }
 
 export function occurrenceId(repeatId, date) {

@@ -1,6 +1,6 @@
 // Setting up sync, joining from another device, and running a sync.
 
-import {AuthError} from './remote/errors.js';
+import {AuthError, ExistsError} from './remote/errors.js';
 import {changePassphrase, createVault, openVault} from './vault.js';
 
 /**
@@ -39,6 +39,20 @@ export function syncApi(ws, makeRemote) {
         return status;
     }
 
+    /** Runs one sync; concurrent calls share the run in progress. */
+    function sync() {
+        running ??= runSync().finally(() => {
+            running = null;
+        });
+        return running;
+    }
+
+    /** Waits for any sync in progress, then syncs with the settings just saved. */
+    async function syncAfresh() {
+        await running;
+        return sync();
+    }
+
     async function connectRemote(config) {
         const r = makeRemote(config);
         await r.check();
@@ -49,7 +63,7 @@ export function syncApi(ws, makeRemote) {
         await ws.remember({remote: config, key});
         await ws.put('device', local.deviceId, {name: String(name ?? '').trim() || 'This device'});
         status = {state: 'idle', message: '', lastSync: null};
-        return runSync();
+        return syncAfresh();
     }
 
     const configOf = (repo, token) => ({repo: String(repo).trim(), token: String(token).trim()});
@@ -68,13 +82,21 @@ export function syncApi(ws, makeRemote) {
         /** Starts syncing this device's project to an empty repo, creating its vault. */
         async connect({repo, token, deviceName, passphrase, iterations}) {
             ws.requireProject();
+            if (local.remote) {
+                throw new Error('Sync is already set up on this device');
+            }
             const config = configOf(repo, token);
             const {r, vaultText} = await connectRemote(config);
+            const taken = 'That repository already holds Fingeist data. To use it here, erase this device and join it instead.';
             if (vaultText !== null) {
-                throw new Error('That repository already holds Fingeist data. To use it here, erase this device and join it instead.');
+                throw new Error(taken);
             }
             const vault = await createVault({crypto, passphrase, meta: local.meta, iterations});
-            await r.writeVault(vault.vaultText);
+            try {
+                await r.createVault(vault.vaultText);
+            } catch (err) {
+                throw err instanceof ExistsError ? new Error(taken) : err;
+            }
             return finishConnect(config, vault.key, deviceName);
         },
 
@@ -101,7 +123,7 @@ export function syncApi(ws, makeRemote) {
             const config = {...local.remote, token: String(token).trim()};
             await makeRemote(config).check();
             await ws.remember({remote: config});
-            return runSync();
+            return syncAfresh();
         },
 
         async changePassphrase(oldPassphrase, newPassphrase, iterations) {
@@ -113,15 +135,9 @@ export function syncApi(ws, makeRemote) {
             if (vaultText === null) {
                 throw new Error('The repository has no vault.json');
             }
-            await r.writeVault(await changePassphrase({crypto, oldPassphrase, newPassphrase, vaultText, iterations}));
+            await r.replaceVault(await changePassphrase({crypto, oldPassphrase, newPassphrase, vaultText, iterations}));
         },
 
-        /** Runs one sync; concurrent calls share the run in progress. */
-        sync() {
-            running ??= runSync().finally(() => {
-                running = null;
-            });
-            return running;
-        },
+        sync,
     };
 }

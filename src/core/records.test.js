@@ -345,12 +345,19 @@ test('parseAmountInput accepts grouping, a currency symbol, sums and differences
         ['-40+10', -3000n],
         ['40-720', -68000n],
         ['+5', 500n],
+        ['1,234,567', 123456700n],
+        ['1,00,000', 10000000n],
+        ['12,34,567.50', 123456750n],
+        ['-1,200+1,00,000', 9880000n],
     ];
     for (const [input, want] of cases) {
         assert.equal(parseAmountInput(input, 2), want, input);
     }
     for (const bad of ['', 'abc', '1+', '+', '1.234', '1e3', '12,5.5.5', '720-', '--5', '5-+3', '-', '5--3', '5-x']) {
         assert.throws(() => parseAmountInput(bad, 2), bad);
+    }
+    for (const bad of ['12,50', '1,5', ',50', '₹,50', '1,2000', '1,,200', '1200,', '1,200.5,0', '100+12,50', '1234,567', '0.1,234']) {
+        assert.throws(() => parseAmountInput(bad, 2), /commas/i, bad);
     }
 });
 

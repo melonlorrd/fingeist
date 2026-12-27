@@ -350,6 +350,24 @@ export function placePillHighlights() {
     }
 }
 
+/** Calls handler on submit, one at a time: while it runs, the button is off and further submits are ignored. */
+export function onSubmitOnce(form, handler) {
+    let busy = false;
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (busy) {
+            return;
+        }
+        const button = form.querySelector('button[type="submit"]');
+        busy = button.disabled = true;
+        try {
+            await handler(new FormData(form));
+        } finally {
+            busy = button.disabled = false;
+        }
+    });
+}
+
 /**
  * A dialog with a form. onSubmit returns an error message to show in the dialog, or '' when done.
  * actions are extra buttons for the footer, such as Delete.
@@ -378,9 +396,8 @@ export function formDialog({title, fields, submitLabel = 'Save', actions = [], o
             el('button', {type: 'submit', className: 'primary'}, submitLabel),
         ),
     );
-    form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const error = await onSubmit(new FormData(form), form);
+    onSubmitOnce(form, async (data) => {
+        const error = await onSubmit(data, form);
         if (error) {
             message.textContent = error;
             message.hidden = false;

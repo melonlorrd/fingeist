@@ -20,7 +20,7 @@ Tap **+ Entry** in the top bar.
 <img src="docs/images/entry-phone.png" alt="The entry sheet on a phone" width="300">
 
 1. **Pick the type:** Expense, Income, Refund or Transfer.
-2. **Type the amount.** Sums work too: `120+45` saves 165.
+2. **Type the amount.** Sums work too: `120+45` saves 165. Commas only group thousands (`1,200` or `1,00,000`); use a point for decimals.
 3. **Pick the account** that paid, or a person who paid for you. *New account…* adds one on the spot.
 4. **Fill in the item:** a category, and for expenses an intent (Need, Want or Impulse).
 
@@ -58,6 +58,7 @@ To change an entry, tap it in the ledger. Its sheet also has **Add again** (a co
 - Projects start with no categories; **Uncategorized** is built in.
 - Open a category to rename or recolour it, set a **monthly budget**, archive it, merge it into another, or delete it.
 - Archived categories leave the picker but stay on existing entries.
+- Merged categories share one budget, the sum of theirs. Undoing the merge separates them again, unless you changed the budget in between.
 - A merge can be undone. Deleting a category leaves its entries Uncategorized.
 
 ## Dashboard
@@ -88,7 +89,7 @@ Entries without a time are left out of Time of day; **Add times** lists them.
 
 - **Project:** name, the fixed currency, and the day months start on (for a salary cycle, such as the 25th).
 - **Small purchases:** the thresholds the dashboard offers.
-- **Repeats:** pause, resume or stop each repeating entry. Entries already added stay.
+- **Repeats:** pause, resume or stop each repeating entry. Entries already added stay, and dates missed while paused are skipped.
 - **Export:** everything as JSON, or the ledger as CSV.
 - **This device:** erase what Fingeist stores here. Synced data stays in the repository.
 
@@ -136,4 +137,5 @@ Two other notices may appear:
 ## Offline and updates
 
 - The app works without a connection once it has loaded.
+- Fingeist runs in one tab at a time. A second tab waits, and starts when the first one closes.
 - When a new version is ready, a notice offers **Reload**.

@@ -46,3 +46,8 @@ test('due entries have stable ids, skip what exists or was deleted, and skip pau
         {kind: 'txn', id: 'R1.2026-11-01', fields: {amount: '-500.00', account: 'a1', time: '2026-11-01', recurring: 'R1'}},
     ]);
 });
+
+test('a long daily repeat keeps going: the limit drops the oldest dates, not the newest', () => {
+    const dates = occurrences(repeat('day', '2020-01-01'), '2026-11-15');
+    assert.deepEqual([dates.length, dates.at(-1)], [2000, '2026-11-15']);
+});

@@ -1,8 +1,11 @@
 // Categories, accounts and people, budgets, repeats and project settings.
 
 import {accountFields, budgetFields, categoryFields, settingsFields} from './fields.js';
+import {formatMoney} from './money.js';
 import {PROJECT_SETTINGS} from './records.js';
-import {liveRecord} from './state.js';
+import {dueEntries} from './recurring.js';
+import {live, liveRecord} from './state.js';
+import {addDays} from './time.js';
 import {sameName} from './workspace.js';
 
 /** Picker values starting with this name a new account or category to create, e.g. "new:Cash". */
@@ -116,15 +119,21 @@ export function catalogApi(ws) {
             }
         },
 
-        /** Sets a category's monthly budget; empty text removes it. */
+        /** Sets a category's monthly budget, replacing those of categories merged into it; empty text removes it. */
         async setBudget(categoryId, amount) {
-            if (String(amount ?? '').trim() === '') {
-                if (liveRecord(ws.book.winners, 'budget', categoryId)) {
-                    await ws.remove('budget', categoryId);
-                }
+            const fields = String(amount ?? '').trim() === '' ? null : budgetFields({amount}, ws.decimals());
+            const current = ws.view().budgets.find((b) => b.category === categoryId);
+            if (fields && current && fields.amount === formatMoney(current.amount, ws.decimals())) {
                 return;
             }
-            await ws.putChanged('budget', categoryId, budgetFields({amount}, ws.decimals()));
+            for (const {id} of live(ws.book.winners, 'budget')) {
+                if (ws.resolveCategory(id) === categoryId && !(fields && id === categoryId)) {
+                    await ws.remove('budget', id);
+                }
+            }
+            if (fields) {
+                await ws.putChanged('budget', categoryId, fields);
+            }
         },
 
         createAccount: (input) => createAccount(ws, input),
@@ -148,7 +157,16 @@ export function catalogApi(ws) {
             await ws.remove('account', id);
         },
 
-        setRepeatPaused: (id, paused) => ws.put('recurring', id, {paused}),
+        /** Pauses or resumes a repeat. Dates missed while paused are marked deleted, so no device adds them later. */
+        async setRepeatPaused(id, paused) {
+            const repeat = ws.view().recurring.find((r) => r.id === id);
+            const missed = repeat?.paused && !paused ? dueEntries(ws.book.winners, [{...repeat, paused}], addDays(ws.today(), -1)) : [];
+            await ws.putAll([
+                ...missed.map((e) => ({kind: e.kind, id: e.id, op: /** @type {const} */ ('delete')})),
+                {kind: 'recurring', id, op: 'put', fields: {paused}},
+            ]);
+            await ws.applyDue();
+        },
         stopRepeat: (id) => ws.put('recurring', id, {until: ws.today()}),
         deleteRepeat: (id) => ws.remove('recurring', id),
 

@@ -119,7 +119,7 @@ test('offline: the fetch failure is passed through as is', async () => {
     await assert.rejects(remote(fetch).check(), TypeError);
 });
 
-test('readVault returns the text, or null when missing; writeVault updates with the sha', async () => {
+test('readVault returns the text, or null when missing; replaceVault updates with the sha, createVault never overwrites', async () => {
     const missing = fakeFetch({'GET /contents/vault.json': () => respond(404, {})});
     assert.equal(await remote(missing.fetch).readVault(), null);
     const present = fakeFetch({'GET /contents/vault.json': () => respond(200, '{"format":1}')});
@@ -133,8 +133,18 @@ test('readVault returns the text, or null when missing; writeVault updates with 
             return respond(200, {});
         },
     });
-    await remote(update.fetch).writeVault('{}');
+    await remote(update.fetch).replaceVault('{}');
     assert.deepEqual([sent.sha, fromUtf8(Uint8Array.from(atob(sent.content), (c) => c.charCodeAt(0)))], ['v1', '{}']);
+
+    const taken = fakeFetch({
+        'GET /contents/vault.json': () => respond(200, {sha: 'v1'}),
+        'PUT /contents/vault.json': (init) => {
+            sent = JSON.parse(init.body);
+            return respond(422, {});
+        },
+    });
+    await assert.rejects(remote(taken.fetch).createVault('{}'), ExistsError);
+    assert.equal(sent.sha, undefined);
 });
 
 test('the repo must be owner/name', () => {

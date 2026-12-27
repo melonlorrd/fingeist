@@ -21,7 +21,6 @@ const GROUPS = [
 ];
 
 const range = {from: '', to: '', preset: 'this_month', account: ''};
-let rangeSet = false;
 let lastRange = '';
 // A preset picked to the right of the current one slides the figures left, and the other way round.
 let slide = 0;
@@ -36,9 +35,9 @@ export function disposeCharts() {
 }
 
 export async function render(container, ctx) {
-    if (!rangeSet) {
+    // Worked out on every draw, so "This month" keeps up when the app stays open past midnight.
+    if (range.preset) {
         Object.assign(range, ctx.app.presetRange(range.preset));
-        rangeSet = true;
     }
     const picker = (name, value, label) =>
         datePicker({

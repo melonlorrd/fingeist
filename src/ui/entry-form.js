@@ -28,7 +28,8 @@ export function editEntry(ctx, id) {
 
 function addAgain(ctx, entry) {
     closeDialog();
-    openEntryForm(ctx, {...entry, id: '', time: '', date: ctx.boot.now.date, clock: ctx.boot.now.clock});
+    const now = ctx.app.now();
+    openEntryForm(ctx, {...entry, id: '', time: '', date: now.date, clock: now.clock});
 }
 
 async function deleteEntry(ctx, id) {
@@ -66,7 +67,7 @@ function itemsOf(entry) {
 /** The add/edit dialog. entry is null for a new one; an entry without an id is a copy. */
 export function openEntryForm(ctx, entry) {
     const isNew = !entry?.id;
-    const now = ctx.boot.now;
+    const now = ctx.app.now();
     const initial = entry?.date ? {date: entry.date, clock: entry.clock} : {date: now.date, clock: now.clock};
     let type = entry?.type ?? 'expense';
 
@@ -163,7 +164,7 @@ export function openEntryForm(ctx, entry) {
         name: 'date',
         value: initial.date,
         label: 'Date',
-        today: ctx.boot.today,
+        today: now.date,
         placement: 'above',
         onchange: () => showWhen(),
     });
@@ -171,7 +172,7 @@ export function openEntryForm(ctx, entry) {
     const whenSummary = el('summary', {});
     const showWhen = () => {
         const date = /** @type {any} */ (dateInput).value;
-        const day = date === ctx.boot.today ? 'Today' : dayLabel(date);
+        const day = date === now.date ? 'Today' : dayLabel(date);
         whenSummary.textContent = `${day} · ${clockInput.value || 'time unknown'}`;
     };
     showWhen();

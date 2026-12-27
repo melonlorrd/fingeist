@@ -50,7 +50,8 @@
  * @typedef {{path: string, blobId: string}} RemoteEntry
  * @typedef {{check(): Promise<void>, head(): Promise<string | null>, list(head: string): Promise<RemoteEntry[]>,
  *   read(entry: RemoteEntry): Promise<Uint8Array>, create(path: string, bytes: Uint8Array): Promise<void>,
- *   readVault(): Promise<string | null>, writeVault(text: string): Promise<void>}} Remote
+ *   readVault(): Promise<string | null>, createVault(text: string): Promise<void>,
+ *   replaceVault(text: string): Promise<void>}} Remote
  */
 
 export {};
