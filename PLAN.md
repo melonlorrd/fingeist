@@ -11,12 +11,11 @@ Each step ends with `check` and `build` passing, docs updated, a summary and a s
 - Committed in `5bb3b0e`: seven data-loss fixes, and wrong budgets and dates. After deploying, update every device: an old version can still overwrite edits to repeat entries.
 - Committed in `4ab0096`: empty small-purchase thresholds, and unsaved Settings text lost to a sync.
 - Committed in `8ed0801`: unreadable sync files are retried, app updates are safe offline, bulk recategorise keeps amount and items together.
-- Awaiting review: the device list.
+- Awaiting review: the device list, and an end date for repeats.
 
 ## Needs the owner's decision
 
-- **JSON import.** The export can't be restored in the app. Not in the current phase.
-- USAGE.md promises an end date for repeats, but the form has none.
+- **JSON import.** The export can't be restored in the app. Not in the current phase; a design is with the owner.
 
 ## Known, not planned
 

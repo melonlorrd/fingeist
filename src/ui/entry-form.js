@@ -130,12 +130,22 @@ export function openEntryForm(ctx, entry) {
         'Tags (separated by ;)',
         el('input', {name: 'tags', value: entry?.tags ?? '', autocomplete: 'off', placeholder: 'food;weekly'}),
     );
+    const untilField = field(
+        'Repeat until',
+        datePicker({name: 'until', placeholder: 'No end date', label: 'Repeat until', today: '', clearable: true, placement: 'above'}),
+    );
+    untilField.hidden = true;
     const repeatField = isNew
         ? field(
               'Repeat',
               el(
                   'select',
-                  {name: 'repeat'},
+                  {
+                      name: 'repeat',
+                      onchange: (event) => {
+                          untilField.hidden = !event.target.value;
+                      },
+                  },
                   REPEATS.map(([value, label]) => el('option', {value}, label)),
               ),
               'Entries are added on their dates when the app opens.',
@@ -208,6 +218,7 @@ export function openEntryForm(ctx, entry) {
                 ),
             ),
             repeatField,
+            isNew ? untilField : null,
         ],
         submitLabel: 'Save',
         actions: isNew
@@ -236,7 +247,7 @@ export function openEntryForm(ctx, entry) {
                     originalTime: entry?.time ?? '',
                     originalDate: initial.date,
                     originalClock: initial.clock,
-                    repeat: data.get('repeat') ? {every: data.get('repeat')} : null,
+                    repeat: data.get('repeat') ? {every: data.get('repeat'), until: data.get('until')} : null,
                 }),
             ),
     });

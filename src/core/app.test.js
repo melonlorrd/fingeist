@@ -1127,3 +1127,16 @@ test('a sync still running when the device is erased writes nothing back', async
     await running;
     assert.deepEqual(store.data, {});
 });
+
+test('a repeat with an end date stops there, and one ending before it starts is refused', async () => {
+    const {app} = await withProject();
+    const gym = {...expense, merchant: 'Gym', date: '2026-08-01', clock: ''};
+    await assert.rejects(app.saveEntry({...gym, repeat: {every: 'month', until: '2026-07-31'}}), /end date is before/);
+    assert.equal(app.ledger({search: 'gym'}).count, 0);
+    await app.saveEntry({...gym, repeat: {every: 'month', until: '2026-10-01'}});
+    assert.deepEqual(
+        app.ledger({search: 'gym'}).days.map((d) => d.date),
+        ['2026-10-01', '2026-09-01', '2026-08-01'],
+    );
+    assert.equal(app.boot().recurring[0].until, '2026-10-01');
+});

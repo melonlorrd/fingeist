@@ -546,3 +546,29 @@ test('joining offers to replace an old device, and Settings lists, renames and r
     assert.deepEqual(names(), ['My phone']);
     assertClean('after removing a device');
 });
+
+test('choosing Repeat asks for an optional end date', async () => {
+    const app = await createApp({store: memoryStore(), crypto: globalThis.crypto, clock, makeRemote: () => memoryRemote()});
+    await app.createProject({name: 'Home', currency: 'INR', decimals: 2});
+    await app.createAccount({name: 'Cash'});
+    await start(app);
+    await click('Entry');
+    const form = /** @type {HTMLFormElement} */ (dialog().querySelector('form'));
+    const until = /** @type {HTMLElement} */ (form.querySelector('[role="group"][aria-label="Repeat until"]'));
+    const repeat = /** @type {HTMLSelectElement} */ (form.querySelector('select[name="repeat"]'));
+    assert.equal(until.hidden, true, 'only shown for a repeating entry');
+    repeat.value = 'month';
+    repeat.dispatchEvent(new Event('change'));
+    assert.equal(until.hidden, false);
+    await click('No end date', until);
+    await click('20', until);
+    assertClean('repeat end date');
+    const amount = /** @type {HTMLInputElement} */ (form.querySelector('input[name="amount"]'));
+    amount.value = '500';
+    amount.dispatchEvent(new Event('input'));
+    const chosen = /** @type {HTMLInputElement} */ (form.querySelector('input[name="until"]'));
+    chosen.value = '2027-01-20';
+    form.dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.deepEqual([app.boot().recurring[0].every, app.boot().recurring[0].until], ['month', '2027-01-20']);
+});

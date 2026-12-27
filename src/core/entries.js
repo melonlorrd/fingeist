@@ -184,6 +184,9 @@ export function entriesApi(ws) {
             } else if (input.repeat?.every) {
                 const repeatId = ws.newId();
                 const date = fields.time.slice(0, 10);
+                if (input.repeat.until && input.repeat.until < date) {
+                    throw new Error("The repeat's end date is before the entry's date");
+                }
                 const {time, ...template} = fields;
                 const repeat = {entry: kind, template, every: input.repeat.every, start: date, until: input.repeat.until ?? ''};
                 await ws.put('recurring', repeatId, recurringFields(repeat, ws.decimals()));
