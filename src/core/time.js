@@ -74,6 +74,11 @@ export function addMonths(month, n) {
     return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+/** Months from a to b, each "2026-11"; negative when b is before a. */
+export function monthsBetween(a, b) {
+    return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+}
+
 /** "+05:30" for minutes east of UTC. */
 export function offsetText(minutesEast) {
     const sign = minutesEast < 0 ? '-' : '+';

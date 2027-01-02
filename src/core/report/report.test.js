@@ -19,7 +19,7 @@ import {
     validateScope,
 } from './index.js';
 import {filterAccount} from './lines.js';
-import {filterRange} from './scope.js';
+import {filterRange, previousPeriod} from './scope.js';
 
 const a = (minor, text) => {
     const point = text.indexOf('.');
@@ -222,28 +222,53 @@ test('spending_calendar shades each day by what was spent', () => {
     const day = (date) => c.months[0].days.find((d) => d.date === date);
     assert.deepEqual(day('2026-11-07'), {date: '2026-11-07', status: 'spent', spent: a(750n, '$7.50'), level: 3});
     assert.deepEqual(day('2026-11-09'), {date: '2026-11-09', status: 'spent', spent: a(1000n, '$10.00'), level: 4});
-    assert.deepEqual([day('2026-11-10').level, day('2026-11-10').spent.text], [1, '$0.01'], 'any spending is at least level 1');
+    assert.deepEqual([day('2026-11-10').level, day('2026-11-10').spent.text], [2, '$0.01'], 'the lightest of three days');
     assert.deepEqual([day('2026-11-08').status, day('2026-11-08').level], ['zero', 0], 'income is not spending');
-    assert.deepEqual([day('2026-11-11').status, day('2026-11-11').level], ['zero', 0], 'a refund is not spending');
+    assert.deepEqual([day('2026-11-11').status, day('2026-11-11').level], ['today', 0], 'a refund is not spending, and today is not over');
     assert.deepEqual([day('2026-11-12').status, day('2026-11-12').spent.text], ['future', '$0.00']);
-    assert.equal(c.max.text, '$10.00');
 });
 
-test('spending_calendar levels follow the biggest day in the range', async (t) => {
+test('spending_calendar levels follow how a day ranks among the spent days', async (t) => {
     const cases = [
-        ['a quarter of the biggest day', -250n, 1],
-        ['just over a quarter', -251n, 2],
-        ['half', -500n, 2],
-        ['three quarters', -750n, 3],
-        ['just under the biggest', -999n, 4],
+        ['one huge bill leaves the other days apart', [-2000000n, -10000n, -20000n, -50000n], [4, 1, 2, 3]],
+        ['equal days share a level', [-100n, -100n, -100n, -900n], [3, 3, 3, 4]],
+        ['a single day is the heaviest', [-100n], [4]],
+        ['two days', [-100n, -200n], [2, 4]],
     ];
-    for (const [name, amount, level] of cases) {
+    for (const [name, amounts, want] of cases) {
         await t.test(name, () => {
-            const c = chart('spending_calendar', [txn('2026-11-02T10:00:00Z', -1000n), txn('2026-11-03T10:00:00Z', amount)], {
-                from: '2026-11-01',
-                today: '2026-11-05',
-            });
-            assert.equal(c.months[0].days[2].level, level);
+            const changes = amounts.map((amount, i) => txn(`2026-11-0${i + 1}T10:00:00Z`, amount));
+            const c = chart('spending_calendar', changes, {from: '2026-11-01', today: '2026-11-08'});
+            assert.deepEqual(
+                c.months[0].days.slice(0, want.length).map((d) => d.level),
+                want,
+            );
+        });
+    }
+});
+
+test('transfers never reach the spending calendar', () => {
+    const c = chart('spending_calendar', [txn('2026-11-01', -100n), transfer('2026-11-02', 5000n, 'bank', 'cash')], {today: '2026-11-03'});
+    assert.deepEqual([c.months[0].days[1].status, c.months[0].days[1].spent.text], ['zero', '$0.00']);
+});
+
+test('spending_calendar streaks cross months and leave out today until it is over', async (t) => {
+    const october = [txn('2026-10-20', -100n), txn('2026-10-28', -100n)];
+    const cases = [
+        ['a run that began last month', october, {from: '2026-11-01', to: '2026-11-04', today: '2026-11-04'}, 6, 6],
+        [
+            'spending today ends the run but not the best',
+            [...october, txn('2026-11-04', -1n)],
+            {from: '2026-11-01', today: '2026-11-04'},
+            0,
+            6,
+        ],
+        ['a past range keeps its own best', october, {from: '2026-10-20', to: '2026-10-28', today: '2026-11-04'}, 6, 7],
+    ];
+    for (const [name, changes, scope, current, best] of cases) {
+        await t.test(name, () => {
+            const c = chart('spending_calendar', changes, scope);
+            assert.deepEqual([c.currentStreak, c.bestStreak], [current, best]);
         });
     }
 });
@@ -351,19 +376,20 @@ test('intent_trends', () => {
         txn('2026-09-06T10:00:00Z', -500n, '', {intent: 'need'}),
         txn('2026-11-05T10:00:00Z', -300n, '', {intent: 'impulse'}),
         txn('2026-11-06T10:00:00Z', -200n, '', {intent: 'want'}),
-        txn('2026-11-07T10:00:00Z', -999n),
+        txn('2026-11-07T10:00:00Z', -500n),
         txn('2026-11-08T10:00:00Z', 5000n),
     ]);
     assert.deepEqual(c.intentMonths, [
-        {month: '2026-09', need: a(1500n, '$15.00'), want: a(0n, '$0.00'), impulse: a(0n, '$0.00')},
-        {month: '2026-10', need: a(0n, '$0.00'), want: a(0n, '$0.00'), impulse: a(0n, '$0.00')},
-        {month: '2026-11', need: a(0n, '$0.00'), want: a(200n, '$2.00'), impulse: a(300n, '$3.00')},
+        {month: '2026-09', need: a(1500n, '$15.00'), want: a(0n, '$0.00'), impulse: a(0n, '$0.00'), untagged: a(0n, '$0.00')},
+        {month: '2026-10', need: a(0n, '$0.00'), want: a(0n, '$0.00'), impulse: a(0n, '$0.00'), untagged: a(0n, '$0.00')},
+        {month: '2026-11', need: a(0n, '$0.00'), want: a(200n, '$2.00'), impulse: a(300n, '$3.00'), untagged: a(500n, '$5.00')},
     ]);
     assert.equal(c.noIntent, 1);
     assert.deepEqual(c.mix, [
-        {intent: 'need', total: a(1500n, '$15.00'), share: '75.00%', shareSize: 7500},
-        {intent: 'want', total: a(200n, '$2.00'), share: '10.00%', shareSize: 1000},
-        {intent: 'impulse', total: a(300n, '$3.00'), share: '15.00%', shareSize: 1500},
+        {intent: 'need', total: a(1500n, '$15.00'), share: '60.00%', shareSize: 6000},
+        {intent: 'want', total: a(200n, '$2.00'), share: '8.00%', shareSize: 800},
+        {intent: 'impulse', total: a(300n, '$3.00'), share: '12.00%', shareSize: 1200},
+        {intent: 'untagged', total: a(500n, '$5.00'), share: '20.00%', shareSize: 2000},
     ]);
     assert.deepEqual(
         chart('intent_trends', []).mix.map((m) => m.share),
@@ -384,7 +410,9 @@ test('intent_trends and the ledger follow the intent of each split part', () => 
         ],
     });
     const c = chart('intent_trends', [order]);
-    assert.deepEqual(c.intentMonths, [{month: '2026-11', need: a(9900n, '$99.00'), want: a(71500n, '$715.00'), impulse: a(0n, '$0.00')}]);
+    assert.deepEqual(c.intentMonths, [
+        {month: '2026-11', need: a(9900n, '$99.00'), want: a(71500n, '$715.00'), impulse: a(0n, '$0.00'), untagged: a(0n, '$0.00')},
+    ]);
     assert.equal(c.noIntent, 0);
     assert.deepEqual(
         chart('by_category', [order]).categories.map((x) => [x.name, x.spent.text]),
@@ -480,10 +508,10 @@ test('hour_routine falls back to the note', () => {
     assert.deepEqual([c.hours[10].occurrences, c.hours[10].merchants[0].name], [1, 'Weekend brunch']);
 });
 
-test('the day count of hour_routine stops at today', () => {
+test('the day count of hour_routine runs from the first entry to today', () => {
     assert.equal(
         chart('hour_routine', [txn('2026-11-02T10:00:00Z', -100n)], {from: '2026-11-01', to: '2026-11-30', today: '2026-11-04'}).days,
-        4,
+        3,
     );
 });
 
@@ -507,21 +535,21 @@ test('spending_calendar marks zero-expense days', () => {
         '2026-11-04': 'zero',
         '2026-11-07': 'spent',
         '2026-11-08': 'zero',
-        '2026-11-09': 'zero',
+        '2026-11-09': 'today',
         '2026-11-10': 'future',
         '2026-11-30': 'future',
     };
     for (const [date, want] of Object.entries(checks)) {
         assert.equal(status[date], want, date);
     }
-    assert.deepEqual([c.months.length, november.days.length, november.zeroDays, november.bestStreak, c.currentStreak], [1, 30, 7, 4, 2]);
+    assert.deepEqual([c.months.length, november.days.length, november.zeroDays, c.bestStreak, c.currentStreak], [1, 30, 6, 4, 1]);
     assert.equal(november.lead, 6, 'November 2026 starts on a Sunday');
 });
 
 test('spending_calendar edges', async (t) => {
     await t.test('days before the first transaction are not zero-expense days', () => {
         const c = chart('spending_calendar', [txn('2026-11-05T10:00:00Z', -100n)], {today: '2026-11-06'});
-        assert.deepEqual([c.months[0].days[0].status, c.months[0].zeroDays], ['outside', 1]);
+        assert.deepEqual([c.months[0].days[0].status, c.months[0].zeroDays], ['outside', 0]);
     });
     await t.test('spending today ends the streak', () => {
         assert.equal(
@@ -553,11 +581,12 @@ test('by_category compares with the previous period, and top_merchants', () => {
         txn('2026-10-10', -1000n, 'groceries', {merchant: 'Market'}),
         txn('2026-10-12', -500n, 'transport'),
         txn('2026-11-10', -1500n, 'groceries', {merchant: 'Market'}),
-        txn('2026-11-11', -300n, 'groceries', {merchant: 'Bakery'}),
+        txn('2026-11-11', -200n, 'groceries', {merchant: 'bakery'}),
+        txn('2026-11-12', -100n, 'groceries', {merchant: 'Bakery '}),
         txn('2026-11-12', -200n, '', {note: 'parking'}),
     ];
     const c = chart('by_category', changes, {from: '2026-11-01', to: '2026-11-30', today: '2026-11-30'});
-    assert.deepEqual([c.previousFrom, c.previousTo], ['2026-10-02', '2026-10-31']);
+    assert.deepEqual([c.previousFrom, c.previousTo], ['2026-10-01', '2026-10-31']);
     assert.deepEqual(
         c.categories.map((r) => [r.name, r.spent.text, r.previous.text, r.change, r.barSize]),
         [
@@ -574,7 +603,7 @@ test('by_category compares with the previous period, and top_merchants', () => {
         top.map((m) => [m.name, m.count, m.spent.text]),
         [
             ['Market', 1, '$15.00'],
-            ['Bakery', 1, '$3.00'],
+            ['Bakery', 2, '$3.00'],
             ['parking', 1, '$2.00'],
         ],
     );
@@ -582,8 +611,8 @@ test('by_category compares with the previous period, and top_merchants', () => {
 
 test('summarize', () => {
     const b = bookOf(
-        txn('2026-10-24T10:00:00Z', -1000n),
-        txn('2026-10-25T10:00:00Z', 2000n),
+        txn('2026-10-01T10:00:00Z', -1000n),
+        txn('2026-10-08T10:00:00Z', 2000n),
         txn('2026-11-02T10:00:00Z', -1500n),
         txn('2026-11-05T10:00:00Z', -500n),
         txn('2026-11-06T10:00:00Z', 4000n),
@@ -598,16 +627,18 @@ test('summarize', () => {
 });
 
 test('average daily spend counts the days of the period up to today', async (t) => {
-    const b = bookOf(txn('2026-11-18T10:00:00Z', -1800n));
+    const b = bookOf(txn('2026-10-31T10:00:00Z', 1n), txn('2026-11-18T10:00:00Z', -1800n));
+    const fresh = bookOf(txn('2026-11-18T10:00:00Z', -1800n));
     const cases = [
         ['this month so far: 1st to the 18th', {from: '2026-11-01', to: '2026-11-18', today: '2026-11-18'}, '$1.00'],
         ['future days of the period are left out', {from: '2026-11-01', to: '2026-11-30', today: '2026-11-18'}, '$1.00'],
         ['a past period counts every day', {from: '2026-11-01', to: '2026-11-30', today: '2026-12-05'}, '$0.60'],
-        ['all time starts at the first entry', {today: '2026-11-20'}, '$6.00'],
+        ['all time starts at the first entry', {today: '2026-11-20'}, '$6.00', fresh],
+        ['so does a range that opens before it', {from: '2026-01-01', to: '2026-11-20', today: '2026-11-20'}, '$6.00', fresh],
     ];
-    for (const [name, scope, expected] of cases) {
+    for (const [name, scope, expected, book = b] of cases) {
         await t.test(name, () => {
-            const average = summarize(b.txns, b.project, makeScope(scope)).cards.find((c) => c.key === 'average');
+            const average = summarize(book.txns, book.project, makeScope(scope)).cards.find((c) => c.key === 'average');
             assert.equal(average?.value.text, expected);
         });
     }
@@ -625,14 +656,14 @@ test('summarize comparisons', async (t) => {
         ['empty range with data before', base, {from: '2026-11-10', to: '2026-11-12', today: '2026-11-15'}, '$0.00', 'No previous data'],
         [
             'previous period had income only',
-            [txn('2026-10-30T10:00:00Z', 500n), txn('2026-11-02T10:00:00Z', -1000n)],
+            [txn('2026-10-02T10:00:00Z', 500n), txn('2026-11-02T10:00:00Z', -1000n)],
             {from: '2026-11-01', to: '2026-11-02', today: '2026-11-08'},
             '$10.00',
             'Up from zero',
         ],
         [
             'spending went down',
-            [txn('2026-10-31T10:00:00Z', -2000n), txn('2026-11-01T10:00:00Z', -500n)],
+            [txn('2026-10-01T10:00:00Z', -2000n), txn('2026-11-01T10:00:00Z', -500n)],
             {from: '2026-11-01', to: '2026-11-01', today: '2026-11-08'},
             '$5.00',
             '−75.00% vs previous period',
@@ -656,8 +687,8 @@ test('summarize trends: more spending is worse, more income or savings is better
         [
             'spending and income both went up',
             [
-                txn('2026-10-31T10:00:00Z', -100n),
-                txn('2026-10-31T11:00:00Z', 100n),
+                txn('2026-10-01T10:00:00Z', -100n),
+                txn('2026-10-01T11:00:00Z', 100n),
                 txn('2026-11-01T10:00:00Z', -500n),
                 txn('2026-11-01T11:00:00Z', 900n),
             ],
@@ -665,12 +696,12 @@ test('summarize trends: more spending is worse, more income or savings is better
         ],
         [
             'spending went down, income gone',
-            [txn('2026-10-31T10:00:00Z', -500n), txn('2026-10-31T11:00:00Z', 900n), txn('2026-11-01T10:00:00Z', -100n)],
+            [txn('2026-10-01T10:00:00Z', -500n), txn('2026-10-01T11:00:00Z', 900n), txn('2026-11-01T10:00:00Z', -100n)],
             {spent: ['down', 'better'], income: ['down', 'worse'], savings: ['down', 'worse'], average: ['down', 'better']},
         ],
         [
             'nothing changed',
-            [txn('2026-10-31T10:00:00Z', -100n), txn('2026-11-01T10:00:00Z', -100n)],
+            [txn('2026-10-01T10:00:00Z', -100n), txn('2026-11-01T10:00:00Z', -100n)],
             {spent: ['', ''], income: ['', ''], savings: ['', ''], average: ['', '']},
         ],
         [
@@ -730,6 +761,9 @@ test('ledgerView', async (t) => {
         ['category', {category: 'groceries'}, 2],
         ['uncategorized', {category: UNCATEGORIZED}, 1],
         ['account', {account: 'card'}, 1],
+        ['merchant, ignoring capitals', {merchant: 'cafe mocha'}, 1],
+        ['merchant is the whole name', {merchant: 'cafe'}, 0],
+        ['merchant falls back to the note', {merchant: 'Team lunch'}, 1],
         ['expenses', {filter: 'expense'}, 3],
         ['income', {filter: 'income'}, 1],
         ['refunds', {filter: 'refund'}, 1],
@@ -817,14 +851,85 @@ test("budgetStatus compares this month's spending with each budget", () => {
     const status = budgetStatus(b, '2026-11-15');
     assert.deepEqual([status.month, status.from, status.to, status.daysLeft], ['2026-11', '2026-11-01', '2026-11-30', 16]);
     assert.deepEqual(
-        status.rows.map((r) => [r.name, r.spent.text, r.left.text, r.share, r.over, r.near, r.shareSize]),
+        status.rows.map((r) => [r.name, r.spent.text, r.left.text, r.share, r.over, r.near, r.ahead, r.shareSize]),
         [
-            ['transport', '$60.00', '−$10.00', '120.00%', true, false, 10000],
-            ['groceries', '$85.00', '$15.00', '85.00%', false, true, 8500],
-            ['salary', '$84.99', '$15.01', '84.99%', false, false, 8499],
+            ['transport', '$60.00', '−$10.00', '120.00%', true, false, false, 10000],
+            ['groceries', '$85.00', '$15.00', '85.00%', false, true, true, 8500],
+            ['salary', '$84.99', '$15.01', '84.99%', false, false, true, 8499],
         ],
     );
+    assert.equal(status.elapsedSize, 5000);
+    assert.ok(!budgetStatus(b, '2026-11-26').rows[1].ahead, '85% used with 87% of the month gone is on pace');
     assert.deepEqual([status.total.budget.text, status.total.spent.text], ['$250.00', '$229.99']);
+});
+
+test('previousPeriod', () => {
+    const cases = [
+        ['month to date: the same days of last month', '2027-01-01', '2027-01-02', 1, '2026-12-01', '2026-12-02'],
+        ['a whole month: the whole month before', '2026-11-01', '2026-11-30', 1, '2026-10-01', '2026-10-31'],
+        ['the day does not exist last month', '2026-03-01', '2026-03-30', 1, '2026-02-01', '2026-02-28'],
+        ['three months to date', '2026-11-01', '2027-01-02', 1, '2026-08-01', '2026-10-02'],
+        ['a salary cycle', '2026-10-25', '2026-11-08', 25, '2026-09-25', '2026-10-09'],
+        ['a whole salary cycle', '2026-10-25', '2026-11-24', 25, '2026-09-25', '2026-10-24'],
+        ['any other range: the days just before', '2026-11-10', '2026-11-12', 1, '2026-11-07', '2026-11-09'],
+        ['the 1st is not special in a salary cycle', '2026-11-01', '2026-11-03', 25, '2026-10-29', '2026-10-31'],
+    ];
+    for (const [name, from, to, monthStart, wantFrom, wantTo] of cases) {
+        const p = previousPeriod(makeScope({from, to, today: '2027-01-02'}), [], monthStart);
+        assert.deepEqual([p?.from, p?.to], [wantFrom, wantTo], name);
+    }
+    assert.equal(previousPeriod(makeScope({today: '2027-01-02'}), []), null);
+});
+
+test('spending_pace', async (t) => {
+    const changes = [
+        txn('2026-10-01', -1000n),
+        txn('2026-10-20', -4000n),
+        txn('2026-11-02', -2500n),
+        txn('2026-11-03', 500n, '', {refund: true}),
+        txn('2026-11-03', 9999n),
+        transfer('2026-11-03', 7000n, 'bank', 'cash'),
+    ];
+    const month = {from: '2026-11-01', to: '2026-11-03', today: '2026-11-03'};
+    await t.test('this month so far against the whole of last month', () => {
+        const c = chart('spending_pace', changes, month);
+        assert.deepEqual([c.applies, c.days.length, c.total.text], [true, 31, '$20.00']);
+        assert.deepEqual(
+            c.days.slice(0, 4).map((d) => [d.now?.total.text, d.before?.total.text]),
+            [
+                ['$0.00', '$10.00'],
+                ['$25.00', '$10.00'],
+                ['$20.00', '$10.00'],
+                [undefined, '$10.00'],
+            ],
+            'refunds come off; income and transfers do not count',
+        );
+        assert.equal(c.days[30].before?.total.text, '$50.00');
+        assert.deepEqual(
+            [c.difference?.amount.text, c.difference?.direction, c.difference?.from, c.difference?.to],
+            ['$10.00', 'more', '2026-10-01', '2026-10-03'],
+            'compared at the same day, not with the whole month',
+        );
+    });
+    await t.test('the total and its comparison match the summary card', () => {
+        const b = bookOf(...changes);
+        const scope = makeScope({from: '2026-11-01', to: '2026-11-30', today: '2026-12-05'});
+        const c = run({type: 'spending_pace'}, b, scope);
+        const card = summarize(b.txns, b.project, scope).cards[0];
+        assert.deepEqual([c.total.text, c.difference?.amount.text, c.difference?.direction], [card.value.text, '$30.00', 'less']);
+    });
+    await t.test('nothing before: only this period', () => {
+        const c = chart('spending_pace', [txn('2026-11-02', -100n)], month);
+        assert.deepEqual([c.days.length, c.days.every((d) => d.before === null), c.difference], [3, true, null]);
+    });
+    await t.test('no spending at all is empty', () => {
+        const c = chart('spending_pace', [txn('2026-11-02', 100n)], month);
+        assert.deepEqual([c.applies, c.days], [true, []]);
+    });
+    await t.test('long and open ranges have no pace', () => {
+        assert.equal(chart('spending_pace', changes, {from: '2026-10-01', today: '2026-11-03'}).applies, false);
+        assert.equal(chart('spending_pace', changes, {today: '2026-11-03'}).applies, false);
+    });
 });
 
 test('presetRange', () => {

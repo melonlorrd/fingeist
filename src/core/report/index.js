@@ -1,6 +1,7 @@
 import {moneyAxis} from './amount.js';
 import {hourRoutine, noTimeRefs, spendingCalendar} from './habits.js';
 import {filterAccount} from './lines.js';
+import {spendingPace} from './pace.js';
 import {filterRange, previousPeriod} from './scope.js';
 import {byCategory, intentTrends, monthlyTotals, runningBalance, smallPurchases, topMerchants} from './totals.js';
 
@@ -12,6 +13,7 @@ export {summarize} from './summary.js';
 
 /** The dashboard's charts, in order. */
 export const CHARTS = [
+    {title: 'Spending pace', type: 'spending_pace'},
     {title: 'Running balance', type: 'running_balance'},
     {title: 'Monthly totals', type: 'monthly_totals'},
     {title: 'Spending by category', type: 'by_category'},
@@ -37,7 +39,9 @@ export function run(def, book, scope) {
         case 'monthly_totals':
             return {...chart, months: monthlyTotals(inRange, project)};
         case 'by_category':
-            return {...chart, ...byCategory(all, project, scope, previousPeriod(scope, all))};
+            return {...chart, ...byCategory(all, project, scope, previousPeriod(scope, all, project.monthStart))};
+        case 'spending_pace':
+            return {...chart, ...spendingPace(all, project, scope)};
         case 'top_merchants':
             return {...chart, merchants: topMerchants(inRange, project)};
         case 'spending_calendar':

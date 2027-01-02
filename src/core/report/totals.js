@@ -1,7 +1,7 @@
 import {basisPoints, formatBasisPoints} from '../money.js';
 import {addDays, addMonths, cycleOf} from '../time.js';
 import {amountOf, byText, categoryColor, categoryName, compareBig, maxBig} from './amount.js';
-import {expenseTxns, linesOf, spendingLines} from './lines.js';
+import {expenseTxns, linesOf, merchantKey, merchantOrNote, spendingLines} from './lines.js';
 import {bounds, filterRange} from './scope.js';
 
 function monthSpan(months) {
@@ -111,45 +111,57 @@ export function runningBalance(allTxns, transfers, project, scope) {
 }
 
 export function intentTrends(txns, project) {
-    /** @type {Map<string, {need: bigint, want: bigint, impulse: bigint}>} */
+    /** @type {Map<string, IntentSums>} */
     const sums = new Map();
     const withoutIntent = new Set();
     const months = [];
     for (const line of linesOf(txns).filter((l) => l.kind === 'expense')) {
         if (line.intent === '') {
             withoutIntent.add(line.txn.id);
-            continue;
         }
         const month = cycleOf(line.date, project.monthStart);
         months.push(month);
-        const s = sums.get(month) ?? {need: 0n, want: 0n, impulse: 0n};
-        s[line.intent] += line.spend;
+        const s = sums.get(month) ?? noSums();
+        s[line.intent || 'untagged'] += line.spend;
         sums.set(month, s);
     }
     const noIntent = withoutIntent.size;
     const intentMonths = monthSpan(months).map((month) => {
-        const s = sums.get(month) ?? {need: 0n, want: 0n, impulse: 0n};
-        return {month, need: amountOf(s.need, project), want: amountOf(s.want, project), impulse: amountOf(s.impulse, project)};
+        const s = sums.get(month) ?? noSums();
+        return {
+            month,
+            need: amountOf(s.need, project),
+            want: amountOf(s.want, project),
+            impulse: amountOf(s.impulse, project),
+            untagged: amountOf(s.untagged, project),
+        };
     });
     return {intentMonths, noIntent, mix: intentMix([...sums.values()], project)};
 }
 
-/** Each intent's spending over the whole range and its share of all spending with an intent. */
+/** Each intent's spending over the whole range and its share of all expenses; untagged is left out when there is none. */
 function intentMix(monthSums, project) {
-    const totals = {need: 0n, want: 0n, impulse: 0n};
+    const totals = noSums();
     for (const s of monthSums) {
         for (const intent of INTENTS) {
             totals[intent] += s[intent];
         }
     }
-    const all = totals.need + totals.want + totals.impulse;
-    return INTENTS.map((intent) => {
+    const all = totals.need + totals.want + totals.impulse + totals.untagged;
+    return INTENTS.filter((intent) => intent !== 'untagged' || totals.untagged !== 0n).map((intent) => {
         const bp = basisPoints(totals[intent], all);
         return {intent, total: amountOf(totals[intent], project), share: formatBasisPoints(bp), shareSize: Number(bp)};
     });
 }
 
-const INTENTS = /** @type {const} */ (['need', 'want', 'impulse']);
+const INTENTS = /** @type {const} */ (['need', 'want', 'impulse', 'untagged']);
+
+/** @typedef {{need: bigint, want: bigint, impulse: bigint, untagged: bigint}} IntentSums */
+
+/** @returns {IntentSums} */
+function noSums() {
+    return {need: 0n, want: 0n, impulse: 0n, untagged: 0n};
+}
 
 export function smallPurchases(txns, project) {
     const expenses = expenseTxns(txns);
@@ -178,7 +190,7 @@ function changeText(now, before) {
 }
 
 /**
- * Spending per category in the range, largest first, each against the period of the same length before it.
+ * Spending per category in the range, largest first, each against the period before it.
  * barSize is the row's spending in basis points of the largest, for drawing its bar.
  */
 export function byCategory(allTxns, project, scope, previous) {
@@ -213,23 +225,27 @@ export function byCategory(allTxns, project, scope, previous) {
 
 const TOP_MERCHANTS = 10;
 
-/** Where the money went by merchant (or note), largest first. */
+/** Where the money went by merchant (or note), largest first, each under its latest spelling. */
 export function topMerchants(txns, project) {
-    /** @type {Map<string, {spent: bigint, txns: Set<string>}>} */
+    /** @type {Map<string, {name: string, date: string, spent: bigint, txns: Set<string>}>} */
     const totals = new Map();
     for (const line of spendingLines(txns)) {
-        const label = line.txn.merchant.trim() || line.txn.note.trim();
-        if (label === '') {
+        const name = merchantOrNote(line.txn);
+        if (name === '') {
             continue;
         }
-        const entry = totals.get(label) ?? {spent: 0n, txns: new Set()};
+        const key = merchantKey(name);
+        const entry = totals.get(key) ?? {name, date: line.date, spent: 0n, txns: new Set()};
+        if (line.date >= entry.date) {
+            Object.assign(entry, {name, date: line.date});
+        }
         entry.spent += line.spend;
         entry.txns.add(line.txn.id);
-        totals.set(label, entry);
+        totals.set(key, entry);
     }
-    return [...totals]
-        .filter(([, e]) => e.spent > 0n)
-        .map(([name, e]) => ({name, count: e.txns.size, spent: amountOf(e.spent, project)}))
+    return [...totals.values()]
+        .filter((e) => e.spent > 0n)
+        .map((e) => ({name: e.name, count: e.txns.size, spent: amountOf(e.spent, project)}))
         .sort((a, b) => compareBig(b.spent.minor, a.spent.minor) || byText(a.name, b.name))
         .slice(0, TOP_MERCHANTS);
 }

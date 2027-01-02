@@ -8,7 +8,8 @@ const NEAR_PERCENT = 85n;
 
 /**
  * Each budget against this month's spending in its category, across all accounts. Months start on
- * the project's month start day.
+ * the project's month start day. elapsedSize is how much of the month has passed, today included, in basis points;
+ * a budget is ahead when more of it is used than that.
  * @param {import('../types.js').Book} book
  * @param {string} today
  */
@@ -24,6 +25,9 @@ export function budgetStatus(book, today) {
             spent.set(line.category, (spent.get(line.category) ?? 0n) + line.spend);
         }
     }
+    const daysLeft = Math.max(0, daysBetween(today, to) + 1);
+    const totalDays = daysBetween(from, to) + 1;
+    const elapsed = BigInt(daysBetween(from, today) + 1);
     const rows = book.budgets
         .map((b) => {
             const used = spent.get(b.category) ?? 0n;
@@ -38,6 +42,7 @@ export function budgetStatus(book, today) {
                 share: formatBasisPoints(bp),
                 shareSize: Number(bp > 10000n ? 10000n : bp < 0n ? 0n : bp),
                 over: used > b.amount,
+                ahead: used <= b.amount && used * BigInt(totalDays) > b.amount * elapsed,
                 near: used <= b.amount && used * 100n >= b.amount * NEAR_PERCENT,
             };
         })
@@ -48,7 +53,8 @@ export function budgetStatus(book, today) {
         month,
         from,
         to,
-        daysLeft: Math.max(0, daysBetween(today, to) + 1),
+        daysLeft,
+        elapsedSize: Number(basisPoints(elapsed, BigInt(totalDays))),
         rows,
         total: {budget: amountOf(budgeted, project), spent: amountOf(used, project), left: amountOf(budgeted - used, project)},
     };

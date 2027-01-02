@@ -29,7 +29,7 @@ function fakeFetch(routes) {
 }
 
 const remote = (fetch) => githubRemote({fetch, repo: 'me/data', token: 'tok', api: API});
-const repoInfo = {'GET ': () => respond(200, {default_branch: 'main'})};
+const repoInfo = {'GET ': () => respond(200, {default_branch: 'main', private: true})};
 
 test('requests carry the token and skip the HTTP cache', async () => {
     const {fetch, calls} = fakeFetch({...repoInfo});
@@ -109,6 +109,15 @@ test('auth failures become AuthError, rate limits and server errors RemoteError'
     for (const [response, kind] of cases) {
         const {fetch} = fakeFetch({'GET ': () => response});
         await assert.rejects(remote(fetch).check(), kind);
+    }
+});
+
+test('a public repository is refused, both when connecting and on every sync', async () => {
+    for (const info of [{default_branch: 'main', private: false}, {default_branch: 'main'}]) {
+        const {fetch, calls} = fakeFetch({'GET ': () => respond(200, info)});
+        await assert.rejects(remote(fetch).check(), (err) => err instanceof AuthError && /is public/.test(err.message));
+        await assert.rejects(remote(fetch).head(), AuthError);
+        assert.deepEqual([...new Set(calls.map((c) => c.key))], ['GET ']);
     }
 });
 

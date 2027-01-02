@@ -1,5 +1,5 @@
 import {MINUS} from '../core/money.js';
-import {confirmDialog, dateText, el, field, fill, formDialog, pageHeader} from './dom.js';
+import {confirmDialog, dateText, el, field, fill, formDialog, infoTip, pageHeader} from './dom.js';
 import {icon} from './icons.js';
 
 export async function render(container, ctx) {
@@ -123,16 +123,14 @@ function budgetsCard(ctx) {
 
 /** The budget rows for this month, shared with the dashboard. */
 export function budgetSummary(b) {
+    const tip = infoTip('The mark on each bar is where even spending would be today.', 'About budgets');
     return [
+        el('div', {className: 'card-head'}, el('h2', {}, 'Budgets this month'), tip.button),
+        tip.hint,
         el(
-            'div',
-            {className: 'card-head'},
-            el('h2', {}, 'Budgets this month'),
-            el(
-                'small',
-                {className: 'muted'},
-                `${dateText(b.from)} to ${dateText(b.to)} · ${b.daysLeft === 1 ? '1 day' : `${b.daysLeft} days`} left · ${b.total.spent.text} of ${b.total.budget.text}`,
-            ),
+            'small',
+            {className: 'muted'},
+            `${dateText(b.from)} to ${dateText(b.to)} · ${b.daysLeft === 1 ? '1 day' : `${b.daysLeft} days`} left · ${b.total.spent.text} of ${b.total.budget.text}`,
         ),
         el(
             'ul',
@@ -148,10 +146,15 @@ export function budgetSummary(b) {
                         el(
                             'small',
                             {className: 'muted'},
-                            `${r.spent.text} of ${r.budget.text} · ${r.over ? `${r.left.text.replace(MINUS, '')} over` : `${r.left.text} left`}`,
+                            `${r.spent.text} of ${r.budget.text} · ${r.over ? `${r.left.text.replace(MINUS, '')} over` : `${r.left.text} left`}${r.ahead ? ' · ahead of pace' : ''}`,
                         ),
                     ),
-                    el('div', {className: 'meter'}, el('span', {style: `width:${r.shareSize / 100}%`})),
+                    el(
+                        'div',
+                        {className: 'meter'},
+                        el('span', {style: `width:${r.shareSize / 100}%`}),
+                        el('i', {style: `left:${b.elapsedSize / 100}%`}),
+                    ),
                 ),
             ),
         ),

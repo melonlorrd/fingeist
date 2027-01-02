@@ -19,7 +19,7 @@ const FILTERS = [
     ['want', 'Wants'],
     ['impulse', 'Impulses'],
 ];
-const EMPTY_QUERY = {search: '', month: '', category: '', account: '', filter: 'all', from: '', to: ''};
+const EMPTY_QUERY = {search: '', month: '', category: '', account: '', merchant: '', filter: 'all', from: '', to: ''};
 
 const query = {...EMPTY_QUERY};
 let visibleDays = DAYS_PER_PAGE;
@@ -127,6 +127,7 @@ export async function render(container, ctx) {
         query.month ? {label: monthLabel(query.month), clear: {month: ''}} : null,
         query.category ? {label: categoryName(query.category), clear: {category: ''}} : null,
         query.account ? {label: accountName(query.account), clear: {account: ''}} : null,
+        query.merchant ? {label: query.merchant, clear: {merchant: ''}} : null,
         query.from || query.to ? {label: rangeText(), clear: {from: '', to: ''}} : null,
     ].filter((chip) => chip !== null);
     const anyFilter = active.length > 0 || query.filter !== 'all' || query.search !== '';

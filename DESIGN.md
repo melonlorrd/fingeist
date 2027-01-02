@@ -84,6 +84,8 @@ sequenceDiagram
     D->>R: upload it (an existing file means an earlier upload got through)
 ```
 
+Each sync first checks that the repository is private, and pauses before reading or uploading anything if it isn't.
+
 Syncs never overlap: a call during a sync shares it, and connecting or replacing the token waits for it, then syncs again. A change saved while the outbox is being sealed goes into the next file.
 
 ### Merge
@@ -135,6 +137,8 @@ A JSON export holds every live record and the date it was made. Restoring one wr
 - **Budgets** of merged categories add up. Changing or clearing the total replaces them all with the target's own budget.
 - **Refunds** lower spending in their category and are never income.
 - **A share with a person** is what they owe you, not your spending. Only your own accounts count in your balance.
+- **The period before** a range that starts on a month's first day is the same days, whole months earlier; for any other range, the same number of days just before it. Averages count days from the first entry.
+- **Calendar shades** follow a day's rank among the range's spent days, so one large bill doesn't fade the rest.
 - **Dates and hours** come from the stored string, never from `Date`. An entry without a time counts in every date view but not in hour charts.
 - **Display:** amounts show the currency symbol, standard thousands grouping (no lakh grouping) and a true minus sign (−). Dates in text read like "Nov 1, 2026". Stored and exported values stay plain (`-12.50`).
 

@@ -850,6 +850,9 @@ button.stat-row {
 .impulse {
     --c: var(--impulse);
 }
+.untagged {
+    --c: var(--line);
+}
 
 /* Spending calendar: one month, shaded by spend, zero-expense days marked. */
 .cal {
@@ -1485,6 +1488,7 @@ dialog .form-actions {
     align-items: baseline;
 }
 .meter {
+    position: relative;
     height: 8px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--text) 7%, transparent);
@@ -1495,6 +1499,15 @@ dialog .form-actions {
     height: 100%;
     border-radius: 999px;
     background: var(--accent);
+}
+/* Where even spending would be today. */
+.meter i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -2px;
+    background: var(--text);
 }
 /* A budget bar only takes a warning colour when it says something: close to the limit, or over it. */
 .budget-list li.near .meter span {

@@ -53,7 +53,15 @@ export function githubRemote({fetch, repo, token, api = GITHUB_API}) {
 
     /** @returns {Promise<string>} */
     async function defaultBranch() {
-        const name = branch ?? (await (await request('GET', '')).json()).default_branch;
+        if (branch !== null) {
+            return branch;
+        }
+        const info = await (await request('GET', '')).json();
+        if (info.private !== true) {
+            throw new AuthError(`${repo} is public. Make it private on GitHub, then sync again.`);
+        }
+        /** @type {string} */
+        const name = info.default_branch;
         branch = name;
         return name;
     }
@@ -85,7 +93,7 @@ export function githubRemote({fetch, repo, token, api = GITHUB_API}) {
     return {
         create,
 
-        /** Checks that the repo exists and the token can see it. */
+        /** Checks that the repo exists, is private, and the token can see it. */
         async check() {
             await defaultBranch();
         },

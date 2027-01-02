@@ -1,5 +1,6 @@
 import {cycleOf} from '../time.js';
 import {accountName, amountOf, byText, categoryColor, categoryName, compareBig, signedAmountOf, UNCATEGORIZED} from './amount.js';
+import {merchantKey, merchantOrNote} from './lines.js';
 import {transferEffect} from './totals.js';
 
 const isIntent = (filter) => ['need', 'want', 'impulse'].includes(filter);
@@ -30,6 +31,9 @@ function matches(row, project, q) {
         return false;
     }
     if (q.category && (kind !== 'txn' || !item.lines.some((l) => categoryMatches(l, q.category)))) {
+        return false;
+    }
+    if (q.merchant && (kind !== 'txn' || merchantKey(merchantOrNote(item)) !== merchantKey(q.merchant))) {
         return false;
     }
     const filter = q.filter || 'all';
@@ -159,7 +163,7 @@ function transferView(x, project, accounts) {
  * @param {import('../types.js').Txn[]} txns
  * @param {import('../types.js').Transfer[]} transfers
  * @param {import('../types.js').Project} project
- * @param {{search?: string, month?: string, from?: string, to?: string, category?: string, account?: string, filter?: string, limit?: number}} [q]
+ * @param {{search?: string, month?: string, from?: string, to?: string, category?: string, account?: string, merchant?: string, filter?: string, limit?: number}} [q]
  */
 export function ledgerView(txns, transfers, project, q = {}) {
     const all = rowsOf(txns, transfers);

@@ -24,6 +24,16 @@ export function expenseTxns(txns) {
     });
 }
 
+/** What a transaction is listed under when grouping by merchant: its merchant, else its note. */
+export function merchantOrNote(t) {
+    return t.merchant.trim() || t.note.trim();
+}
+
+/** Spellings that differ only in capitals are the same merchant. */
+export function merchantKey(name) {
+    return name.trim().toLowerCase();
+}
+
 export function incomeOf(txns) {
     return linesOf(txns)
         .filter((l) => l.kind === 'income')

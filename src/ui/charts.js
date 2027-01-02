@@ -13,7 +13,9 @@ echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipCompone
 
 const DEFAULT_HEIGHT = 280;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const INTENT_NAMES = {need: 'Need', want: 'Want', impulse: 'Impulse'};
+const INTENT_NAMES = {need: 'Need', want: 'Want', impulse: 'Impulse', untagged: 'Untagged'};
+const PACE_NOW = 'This period';
+const PACE_BEFORE = 'Previous period';
 
 let instances = [];
 let observers = [];
@@ -26,8 +28,9 @@ const hints = {
     monthly_totals: 'Income and expenses by month',
     by_category: 'Pick a category to see its entries',
     top_merchants: 'Where you spend most',
+    spending_pace: 'Spending added up day by day, against the period before',
     running_balance: 'Balance at the end of each day',
-    spending_calendar: 'Expenses per day; pick a day to see its entries',
+    spending_calendar: 'Expenses per day, shaded from your lightest spending days to your heaviest; pick a day to see its expenses',
     hour_routine: 'Spending by hour of the day',
     intent_trends: 'Need, want and impulse',
     small_purchases: 'Small expenses that quietly add up',
@@ -43,6 +46,7 @@ const types = {
     },
     by_category: {empty: (c) => c.categories.length === 0, render: renderByCategory},
     top_merchants: {empty: (c) => c.merchants.length === 0, render: renderTopMerchants},
+    spending_pace: {hidden: (c) => !c.applies, empty: (c) => c.days.length === 0, render: renderPace},
     running_balance: {empty: (c) => c.balance.length === 0, render: renderRunningBalance},
     spending_calendar: {empty: (c) => c.months.length === 0, render: renderCalendar},
     hour_routine: {empty: (c) => c.hours.every((h) => h.occurrences === 0), render: renderHourRoutine, notes: noTimeNote},
@@ -248,6 +252,63 @@ function monthlyTotalsOption(chart, t) {
     };
 }
 
+function renderPace(body, chart) {
+    body.append(el('strong', {className: 'lead-figure'}, figure(chart.total)));
+    if (chart.difference) {
+        const {amount, direction, from, to} = chart.difference;
+        const tone = {more: 'worse', less: 'better', same: ''}[direction];
+        body.append(
+            el(
+                'p',
+                {className: 'muted'},
+                el('span', {className: `change ${tone}`}, direction === 'same' ? 'The same' : `${amount.text} ${direction}`),
+                direction === 'same' ? ' as from ' : ' than from ',
+                el('span', {className: 'nowrap'}, dateText(from)),
+                ' to ',
+                el('span', {className: 'nowrap'}, dateText(to)),
+                '.',
+            ),
+        );
+    }
+    mount(body, paceOption, chart, 240);
+}
+
+function paceOption(chart, t) {
+    const b = base(t);
+    const line = (name, key, lineStyle) => ({
+        name,
+        type: 'line',
+        step: 'end',
+        showSymbol: false,
+        lineStyle,
+        // Days past the end are left out, not null: a stepped line would run on into the first null.
+        data: chart.days.flatMap((d) => (d[key] ? [{value: d[key].total.size, text: d[key].total.text, date: d[key].date}] : [])),
+    });
+    const hasBefore = chart.days.some((d) => d.before);
+    return {
+        ...b,
+        color: [t.accent, t.muted],
+        legend: legend(t, hasBefore ? [PACE_NOW, PACE_BEFORE] : [PACE_NOW]),
+        grid: {left: 6, right: 0, top: 36, bottom: 0, containLabel: true},
+        tooltip: {
+            ...b.tooltip,
+            trigger: 'axis',
+            formatter: (params) =>
+                params
+                    .filter((p) => p.data?.date)
+                    .map((p) => `${p.marker} ${escapeHtml(shortDayLabel(p.data.date))}: <strong>${escapeHtml(p.data.text)}</strong>`)
+                    .join('<br>'),
+        },
+        xAxis: categoryAxis(
+            t,
+            chart.days.map((d) => String(d.day)),
+            {boundaryGap: false, axisLabel: {color: t.muted, alignMinLabel: 'left', alignMaxLabel: 'right', hideOverlap: true}},
+        ),
+        yAxis: moneyAxis(t, chart.axis),
+        series: [line(PACE_NOW, 'now', {width: 2}), ...(hasBefore ? [line(PACE_BEFORE, 'before', {width: 2, type: 'dashed'})] : [])],
+    };
+}
+
 function renderRunningBalance(body, chart) {
     body.append(el('strong', {className: 'lead-figure'}, figure(chart.balance.at(-1).balance)));
     mount(body, runningBalanceOption, chart, 240);
@@ -367,7 +428,7 @@ function renderTopMerchants(body, chart, ctx) {
                     {},
                     el(
                         'button',
-                        {className: 'stat-row', onclick: () => ctx.openLedger({search: m.name})},
+                        {className: 'stat-row', onclick: () => ctx.openLedger({merchant: m.name})},
                         el('span', {className: 'name'}, m.name),
                         el('strong', {className: 'amount'}, m.spent.text),
                         el('small', {className: 'change'}, `${m.count}×`),
@@ -395,12 +456,12 @@ function renderCalendar(body, chart, ctx) {
         next.disabled = calendarIndex === last;
         stats.replaceChildren(
             tile('Current streak', dayCount(chart.currentStreak)),
-            tile('Best this month', dayCount(month.bestStreak)),
+            tile('Best in range', dayCount(chart.bestStreak)),
             tile('No-spend days', String(month.zeroDays)),
         );
         grid.replaceChildren(
             ...WEEKDAYS.map((d) => el('small', {}, d)),
-            ...calendarCells(month, (date) => ctx.openLedger({from: date, to: date})),
+            ...calendarCells(month, (date) => ctx.openLedger({from: date, to: date, filter: 'expense'})),
         );
     };
     const step = (delta) => {
@@ -412,7 +473,7 @@ function renderCalendar(body, chart, ctx) {
     show();
 }
 
-const DAY_STATUS = {zero: 'No spending', future: 'Upcoming', outside: 'Not counted'};
+const DAY_STATUS = {zero: 'No spending', today: 'No spending yet', future: 'Upcoming', outside: 'Not counted'};
 
 function calendarCells(month, open) {
     const blanks = Array.from({length: month.lead}, () => el('span'));
@@ -488,10 +549,11 @@ function intentTrendsOption(chart, t) {
         itemStyle: {borderColor: t.surface, borderWidth: 2, borderRadius: t.mark},
         data: chart.intentMonths.map((m) => point(m[key])),
     });
+    const untagged = chart.mix.some((m) => m.intent === 'untagged');
     const b = base(t);
     return {
         ...b,
-        color: [t.need, t.want, t.impulse],
+        color: [t.need, t.want, t.impulse, t.line],
         grid: {left: 0, right: 0, top: 12, bottom: 0, containLabel: true},
         tooltip: {
             ...b.tooltip,
@@ -509,12 +571,19 @@ function intentTrendsOption(chart, t) {
             {axisLabel: {color: t.muted, formatter: shortMonthLabel}},
         ),
         yAxis: valueAxis(t),
-        series: [series('Need', 'need'), series('Want', 'want'), series('Impulse', 'impulse')],
+        series: [
+            series('Need', 'need'),
+            series('Want', 'want'),
+            series('Impulse', 'impulse'),
+            ...(untagged ? [series('Untagged', 'untagged')] : []),
+        ],
     };
 }
 
 function intentNote(chart) {
-    return chart.noIntent > 0 ? el('p', {className: 'muted'}, `${chart.noIntent} expenses have no intent and are not shown.`) : [];
+    return chart.noIntent > 0
+        ? el('p', {className: 'muted'}, chart.noIntent === 1 ? '1 expense has no intent.' : `${chart.noIntent} expenses have no intent.`)
+        : [];
 }
 
 function renderSmallPurchases(body, chart) {

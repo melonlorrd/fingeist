@@ -15,7 +15,7 @@ const PRESETS = [
 
 // Charts are grouped by the question they answer; a chart not listed here goes in the last group.
 const GROUPS = [
-    ['Cash flow', ['running_balance', 'monthly_totals']],
+    ['Cash flow', ['spending_pace', 'running_balance', 'monthly_totals']],
     ['Where it goes', ['by_category', 'top_merchants']],
     ['Habits', ['spending_calendar', 'hour_routine', 'intent_trends', 'small_purchases']],
 ];
@@ -140,6 +140,11 @@ export async function render(container, ctx) {
         return;
     }
     const groupOf = (type) => GROUPS.findIndex(([, types]) => types.includes(type));
+    // Entries opened from a chart are the ones it counted: the same dates and account.
+    const {from, to, account: accountId} = range;
+    const drill = Object.create(ctx, {
+        openLedger: {value: (query) => ctx.openLedger({from, to, account: accountId, ...query})},
+    });
     let first = 5;
     for (const [index, [title]] of GROUPS.entries()) {
         const inGroup = shown.filter((c) => (groupOf(c.type) === -1 ? GROUPS.length - 1 : groupOf(c.type)) === index);
@@ -148,7 +153,7 @@ export async function render(container, ctx) {
             chartsSection.append(
                 el('section', {className: 'chart-group'}, el('h2', {className: 'group-title', style: `--i:${first}`}, title), grid),
             );
-            charts.renderCharts(grid, inGroup, ctx, {first, animate});
+            charts.renderCharts(grid, inGroup, drill, {first, animate});
             first += inGroup.length;
         }
     }

@@ -2,7 +2,7 @@ import {basisPoints, divideRounded, formatBasisPoints} from '../money.js';
 import {daysBetween} from '../time.js';
 import {amountOf} from './amount.js';
 import {expenseTxns, incomeOf, spentOf} from './lines.js';
-import {filterRange, pastBounds, previousPeriod} from './scope.js';
+import {filterRange, previousPeriod, trackedBounds} from './scope.js';
 
 function sumUp(txns) {
     return {spent: spentOf(txns), income: incomeOf(txns), expenseCount: expenseTxns(txns).length};
@@ -30,22 +30,25 @@ function trendOf(now, before, hasPrevious, moreIsBetter) {
     return {direction: up ? 'up' : 'down', trend: up === moreIsBetter ? 'better' : 'worse'};
 }
 
+function countDays(scope, txns) {
+    const {start, end, ok} = trackedBounds(scope, txns);
+    return ok ? daysBetween(start, end) + 1 : 1;
+}
+
 /**
- * The dashboard cards for the scope, each compared with the previous period of the same length.
+ * The dashboard cards for the scope, each compared with the period before it. Averages count each period's own days.
  * @param {import('../types.js').Txn[]} txns of the account in view
  * @param {import('../types.js').Project} project
  * @param {import('../types.js').Scope} scope
  */
 export function summarize(txns, project, scope) {
     const current = sumUp(filterRange(scope, txns));
-    const {start, end, ok} = pastBounds(scope, txns);
-    const days = ok ? daysBetween(start, end) + 1 : 1;
-    const previous = previousPeriod(scope, txns);
+    const previous = previousPeriod(scope, txns, project.monthStart);
     const earlier = previous ? filterRange(previous, txns) : [];
     const before = sumUp(earlier);
     const hasPrevious = earlier.length > 0;
 
-    const average = (t) => divideRounded(t.spent, days);
+    const average = (t, period) => divideRounded(t.spent, countDays(period, txns));
     const card = (key, label, now, then, moreIsBetter, detail = '') => ({
         key,
         label,
@@ -62,8 +65,8 @@ export function summarize(txns, project, scope) {
             card(
                 'average',
                 'Average daily spend',
-                average(current),
-                average(before),
+                average(current, scope),
+                previous ? average(before, previous) : 0n,
                 false,
                 `over ${current.expenseCount} expense transactions`,
             ),

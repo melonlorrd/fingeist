@@ -240,6 +240,23 @@ test('every screen and dialog with a full book', async () => {
     foodRow.click();
     await settle();
     assert.ok(document.querySelector('button[aria-label="Remove filter: Food"]'), 'a category row opens the ledger filtered to it');
+    const chipCount = () => document.querySelectorAll('.filter-chip').length;
+    assert.equal(chipCount(), 2, "and to the dashboard's dates");
+    await click('Clear all');
+
+    await click('Dashboard', document.querySelector('nav') ?? document);
+    assert.ok(document.querySelector('.chart-spending_pace'), 'this month has a spending pace');
+    assert.ok(document.querySelector('.budget-list .meter i'), "a budget bar marks today's pace");
+    /** @type {HTMLButtonElement} */ (document.querySelector('.chart-top_merchants button.stat-row')).click();
+    await settle();
+    assert.equal(chipCount(), 2, 'a merchant row filters to the merchant and the dates');
+    await click('Clear all');
+
+    await click('Dashboard', document.querySelector('nav') ?? document);
+    /** @type {HTMLButtonElement} */ (document.querySelector('.cal button.cal-day')).click();
+    await settle();
+    const pressed = [...document.querySelectorAll('main button[aria-pressed="true"]')].map((b) => b.textContent);
+    assert.ok(pressed.includes('Expenses'), `a calendar day opens its expenses only: ${pressed}`);
     await click('Clear all');
 
     await click('Ledger', document.querySelector('nav') ?? document);

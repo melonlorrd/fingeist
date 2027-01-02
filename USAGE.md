@@ -66,23 +66,26 @@ To change an entry, tap it in the ledger. Its sheet also has **Add again** (a co
 
 - **Range:** This month, Last month, 30 days, 3 months, Year, All time, or Custom dates.
 - **Account:** all accounts, or one.
-- **Summary cards:** total spent, total income, net savings and average daily spend, each compared with the period of the same length before.
-- **Budgets this month:** blue while on track, amber from 85% used, red when over.
+- **Summary cards:** total spent, total income, net savings and average daily spend, each compared with the period before. A range that starts on the first day of a month is compared with the same days of the month before (January 1–2 with December 1–2); any other range with the same number of days just before it. The daily average counts from your first entry.
+- **Budgets this month:** blue while on track, amber from 85% used, red when over. The mark on each bar is where even spending would be today.
 
 The charts are grouped by the question they answer:
 
 | Group | Chart | Shows |
 |-------|-------|-------|
+| Cash flow | Spending pace | Spending added up day by day against the period before (ranges up to 31 days) |
 | Cash flow | Running balance | Your balance day by day, with today's above it |
 | Cash flow | Monthly totals | Income and expenses per month (ranges of two months or more) |
 | Where it goes | Spending by category | Each category's spending and its change; tap a row to see its entries |
 | Where it goes | Top merchants | Where the money went most |
-| Habits | Spending calendar | Days shaded by spending, no-spend days and streaks; tap a day to see it |
+| Habits | Spending calendar | Days shaded from your lightest spending to your heaviest, no-spend days and streaks; tap a day to see its expenses |
 | Habits | Time of day | Spending by hour; pick an hour for its details |
-| Habits | Spending by intent | The split between needs, wants and impulses |
+| Habits | Spending by intent | The split between needs, wants, impulses and untagged expenses |
 | Habits | Small purchases | Expenses at or under a threshold and their share |
 
 ![Habits charts on a laptop](docs/images/habits.png)
+
+Entries opened from a chart keep the dashboard's dates and account. Transfers never count as spending. Today counts as a no-spend day only once it is over.
 
 Entries without a time are left out of Time of day; **Add times** lists them.
 
@@ -97,7 +100,7 @@ Entries without a time are left out of Time of day; **Add times** lists them.
 
 ## Sync
 
-Sync keeps your devices in step through a private GitHub repository. Files are encrypted before they leave the device.
+Sync keeps your devices in step through a private GitHub repository. Files are encrypted before they leave the device, and Fingeist refuses to sync with a public repository.
 
 ### Set up the first device
 
@@ -130,7 +133,7 @@ The dot next to the project name shows the sync state:
 | This device only | Sync is not set up |
 | Synced | Up to date; *N not synced* counts changes waiting to go |
 | Offline | Changes are kept and sync when you are back online |
-| Sync paused | The token was rejected; replace it in Settings |
+| Sync paused | The token was rejected (replace it in Settings), or the repository is public (make it private on GitHub) |
 | Sync failed | It will try again; tap the status to open Settings, Sync |
 
 ### When devices disagree

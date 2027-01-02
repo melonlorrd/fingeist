@@ -1,4 +1,4 @@
-import {addDays, addMonths, cycleEnd, cycleOf, cycleStart, daysBetween, isDate} from '../time.js';
+import {addDays, addMonths, cycleEnd, cycleOf, cycleStart, daysBetween, isDate, monthsBetween} from '../time.js';
 
 /**
  * The part of the book a view covers. from and to are inclusive dates, either may be ''. today marks
@@ -54,11 +54,32 @@ export function pastBounds(scope, all) {
     return {start: b.start, end, ok: b.ok && b.start <= end};
 }
 
-/** The period of the same length directly before the scope, or null when it has no start. */
-export function previousPeriod(scope, all) {
+/** pastBounds starting no earlier than the first row, so days before tracking began don't count. */
+export function trackedBounds(scope, all) {
+    const {start, end, ok} = pastBounds(scope, all);
+    const first = bounds(makeScope({today: end}), all).start;
+    const from = first > start ? first : start;
+    return {start: from, end, ok: ok && from <= end};
+}
+
+/**
+ * The period to compare the scope with, or null when it has no start. A range from the first day of a month is
+ * compared with the same days that many months earlier; any other range with the same number of days just before it.
+ */
+export function previousPeriod(scope, all, monthStart = 1) {
     const {start, end, ok} = pastBounds(scope, all);
     if (!ok || scope.from === '') {
         return null;
+    }
+    const first = cycleOf(start, monthStart);
+    if (start === cycleStart(first, monthStart)) {
+        const last = cycleOf(end, monthStart);
+        const months = monthsBetween(first, last) + 1;
+        const earlierLast = addMonths(last, -months);
+        const wholeMonth = cycleEnd(earlierLast, monthStart);
+        const sameDay = addDays(cycleStart(earlierLast, monthStart), daysBetween(cycleStart(last, monthStart), end));
+        const to = end === cycleEnd(last, monthStart) || sameDay > wholeMonth ? wholeMonth : sameDay;
+        return makeScope({from: cycleStart(addMonths(first, -months), monthStart), to});
     }
     const days = daysBetween(start, end) + 1;
     return makeScope({from: addDays(start, -days), to: addDays(start, -1)});
